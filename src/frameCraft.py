@@ -436,6 +436,8 @@ _ACTIVE_SCENE = None  # name currently built
 
 def _fc_reset_runtime(ctx):
     # Keep config; reset runtime containers
+    if gfx is not None and hasattr(gfx, "reset_effects"):
+        gfx.reset_effects()
     ctx.time = 0.0
     ctx.dt = 0.016
     ctx.running = True
@@ -499,6 +501,8 @@ def FC_STEP(events, dt):
         return
     _CTX.dt = float(dt)
     _CTX.time += _CTX.dt
+    if gfx is not None and hasattr(gfx, "update_effects"):
+        gfx.update_effects(_CTX.dt, _CTX.time)
 
     _fc_update_input(events)
     _fc_tick_timers()
@@ -702,6 +706,10 @@ def _fc_render(screen):
                 pygame.draw.rect(screen, (120,120,255), rr, 1)
             except Exception:
                 pass
+
+    # Visual effects sit above scene entities and below virtual buttons/UI.
+    if gfx is not None and hasattr(gfx, "draw_effects"):
+        gfx.draw_effects(screen)
 
     # virtual buttons UI  (WICHTIG: ausserhalb der entities-loop!)
     for b in _CTX.vbuttons:

@@ -1,0 +1,9 @@
+# UI API (`frameCraftUI`)
+
+UI is a module-level registry of text items, rendered after entity graphics. Coordinates are pixels in top-left-origin screen space, or local offsets relative to an entity center. `z` orders items low to high, stable by insertion order.
+
+`UI_TEXT(name, x, y, text='', anchor='topleft', z=0, space='screen', entity=None, bind=None, fmt=None, font=None, size=18, color=(255,255,255), bg=None, border=None, border_w=1, pad=4, alpha=255, visible=True)` creates or updates and returns a text item. Anchors are `topleft`, `top`, `topright`, `left`, `center`, `right`, `bottomleft`, `bottom`, `bottomright`. Colors accept RGB/RGBA-like sequences but drawing uses RGB. Font `None` selects default. Background/border are optional; alpha applies to rendered text where supported.
+
+Binding may be `None`, a string key looked up in `ctx.vars`, callable receiving `ctx`, or convenience tuple `('var', key)` / `('entity', name, attribute)`. `fmt` may be `None`, a format string containing `{v}`, or callable accepting value. `UI_SHOW(name, visible=True)` toggles visibility; `UI_REMOVE(name)` removes an item; `UI_RESET()` clears all registered items; `UI_DRAW(screen, ctx)` draws the registry. Missing binding targets are handled as unavailable and empty text is skipped.
+
+The registry is independent of Core context and should be rebuilt/updated for scene changes; Core reset hooks may clear it. UI can display `ctx.vars` populated by Core rules or Sim, but does not mutate simulation state. Requires a Pygame-compatible font and drawing API; rendering failures are generally skipped safely.

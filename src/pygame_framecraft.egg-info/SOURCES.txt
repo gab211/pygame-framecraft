@@ -3,9 +3,14 @@ README.md
 pyproject.toml
 src/frameCraft.py
 src/frameCraftGFX.py
+src/frameCraftPhysics.py
+src/frameCraftSim.py
 src/frameCraftUI.py
 src/pygame_framecraft.egg-info/PKG-INFO
 src/pygame_framecraft.egg-info/SOURCES.txt
 src/pygame_framecraft.egg-info/dependency_links.txt
 src/pygame_framecraft.egg-info/requires.txt
 src/pygame_framecraft.egg-info/top_level.txt
+tests/test_gfx_effects.py
+tests/test_physics.py
+tests/test_simulation.py

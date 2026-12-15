@@ -41,6 +41,9 @@ dependencies = [
     "pygame>=2.5"
 ]
 
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
 [project.urls]
 Homepage = "https://www.coderoom.eu/en/framecraft"
 Repository = "https://github.com/gab211/pygame-framecraft"

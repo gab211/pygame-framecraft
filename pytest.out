@@ -1,0 +1,11 @@
+============================= test session starts =============================
+platform win32 -- Python 3.11.0, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\crs\source\GitHub\framecraft
+configfile: pyproject.toml
+collected 34 items
+
+tests\test_gfx_effects.py ..                                             [  5%]
+tests\test_physics.py ..................                                 [ 58%]
+tests\test_simulation.py ..............                                  [100%]
+
+============================= 34 passed in 0.50s ==============================

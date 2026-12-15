@@ -9,6 +9,9 @@ try:
 except Exception:
     pygame = None
 
+import math
+import random
+
 # ---------- small utils ----------
 
 def _is_list(x):
@@ -40,6 +43,90 @@ def _sort_z(parts):
         return sorted(parts, key=lambda p: _safe_int(p.get("z", 0)))
     except Exception:
         return parts
+
+
+# Bounded, visual-only particle simulation. These objects never enter Physics.
+MAX_PARTICLES = 500
+MAX_EMITTERS = 32
+_PARTICLES = []
+_EMITTERS = []
+_PROFILES = {}
+_LAST_UPDATE = None
+_DEFAULT_PROFILES = {
+    "explosion": {"count":36,"speed":150,"life":.8,"size":4,"gravity":90,"colors":[(255,190,50),(255,70,20)]},
+    "fire": {"count":12,"speed":42,"life":.8,"size":6,"gravity":-25,"colors":[(255,190,40),(255,65,10)]},
+    "smoke": {"count":10,"speed":24,"life":1.8,"size":5,"grow":12,"gravity":-12,"colors":[(100,100,100),(180,180,180)]},
+    "sparks": {"count":18,"speed":260,"life":.35,"size":2,"gravity":130,"colors":[(255,240,100),(255,120,20)]},
+    "electric": {"count":12,"speed":110,"life":.22,"size":2,"shape":"line","colors":[(120,210,255)]},
+    "dust": {"count":20,"speed":55,"life":.9,"size":4,"gravity":-5,"colors":[(170,145,110),(210,190,150)]},
+    "debris": {"count":20,"speed":125,"life":1.1,"size":5,"gravity":120,"shape":"rect","colors":[(120,100,80),(180,150,110)]},
+    "shockwave": {"count":1,"speed":0,"life":.45,"size":4,"grow":100,"shape":"ring","colors":[(255,230,170)]},
+    "confetti": {"count":30,"speed":65,"life":2.2,"size":5,"gravity":100,"shape":"rect","colors":[(255,50,80),(50,180,255),(255,210,40),(80,220,120)]}
+}
+
+def _particle(profile, position, size, duration, direction, colors):
+    if len(_PARTICLES) >= MAX_PARTICLES: return
+    angle=math.radians(direction+random.uniform(-180,180)*profile.get("spread",1))
+    speed=profile.get("speed",60)*random.uniform(.55,1.35)*size
+    palette=colors or profile.get("colors",[(255,255,255)])
+    life=max(.01,profile.get("life",1)*duration)
+    _PARTICLES.append({"x":float(position[0]),"y":float(position[1]),"vx":math.cos(angle)*speed,"vy":math.sin(angle)*speed,"life":life,"maxlife":life,"size":max(1,profile.get("size",3)*size),"grow":profile.get("grow",0)*size,"gravity":profile.get("gravity",0),"drag":profile.get("drag",0),"color":palette[random.randrange(len(palette))],"shape":profile.get("shape","circle"),"angle":angle})
+
+def effect(name, position=(0,0), intensity=1.0, size=1.0, duration=1.0, direction=0, colors=None):
+    """Spawn a one-shot profile. Intensity scales count; duration scales lifetime; size scales geometry and velocity."""
+    profile=_PROFILES.get(name,_DEFAULT_PROFILES.get(name))
+    if profile is None: raise ValueError("Unknown effect profile: %s" % name)
+    p=dict(profile); count=min(MAX_PARTICLES-len(_PARTICLES),max(0,int(p.get("count",10)*max(0,intensity))))
+    if name == "shockwave":
+        if len(_PARTICLES) >= MAX_PARTICLES: return 0
+        life=max(.01,p.get("life",.45)*duration); palette=colors or p["colors"]
+        _PARTICLES.append({"x":position[0],"y":position[1],"vx":0,"vy":0,"life":life,"maxlife":life,"size":p.get("size",4)*size,"grow":p.get("grow",100)*size,"gravity":0,"drag":0,"color":palette[0],"shape":"ring","angle":0})
+        return 1
+    for unused in range(count): _particle(p,position,size,duration,direction,colors)
+    return count
+
+def register_effect(name, profile):
+    """Register a dict profile: count,speed,life,size,grow,gravity,drag,shape,colors,spread."""
+    _PROFILES[name]=dict(profile)
+
+class Emitter(object):
+    def __init__(self,name,position,rate,options):
+        self.name=name; self.position=position; self.rate=max(0,float(rate)); self.options=options; self.acc=0.0; self.active=True
+    def set_position(self,position): self.position=position
+    def stop(self): self.active=False
+
+def emitter(name,position=(0,0),rate=12,**options):
+    if len(_EMITTERS)>=MAX_EMITTERS: raise ValueError("Maximum active emitters reached")
+    source=Emitter(name,position,rate,options); _EMITTERS.append(source); return source
+
+def update_effects(dt,frame=None):
+    global _LAST_UPDATE
+    if frame is not None and frame==_LAST_UPDATE: return
+    _LAST_UPDATE=frame; dt=max(0,float(dt))
+    for source in list(_EMITTERS):
+        if source.active:
+            source.acc+=dt*source.rate; n=int(source.acc); source.acc-=n
+            for unused in range(min(n,MAX_PARTICLES-len(_PARTICLES))): effect(source.name,source.position,**source.options)
+    for p in _PARTICLES:
+        p["life"]-=dt; factor=max(0,1-p["drag"]*dt); p["vx"]*=factor; p["vy"]=p["vy"]*factor+p["gravity"]*dt
+        p["x"]+=p["vx"]*dt; p["y"]+=p["vy"]*dt; p["size"]=max(1,p["size"]+p["grow"]*dt)
+    _PARTICLES[:]=[p for p in _PARTICLES if p["life"]>0]
+    _EMITTERS[:]=[source for source in _EMITTERS if source.active]
+
+def reset_effects():
+    global _LAST_UPDATE
+    _PARTICLES[:]=[]; _EMITTERS[:]=[]; _LAST_UPDATE=None
+
+def draw_effects(screen):
+    if pygame is None: return
+    for p in _PARTICLES:
+        x=int(p["x"]); y=int(p["y"]); r=max(1,int(p["size"]))
+        try:
+            if p["shape"]=="ring": pygame.draw.circle(screen,p["color"],(x,y),r,max(1,int(r*.08)))
+            elif p["shape"]=="line": pygame.draw.line(screen,p["color"],(x,y),(int(x+math.cos(p["angle"])*r*3),int(y+math.sin(p["angle"])*r*3)),max(1,r//2))
+            elif p["shape"]=="rect": pygame.draw.rect(screen,p["color"],pygame.Rect(x-r,y-r,r*2,r*2),0)
+            else: pygame.draw.circle(screen,p["color"],(x,y),r,0)
+        except Exception: pass
 
 # ---------- coordinate model ----------
 # Local coords are relative to entity center by default.

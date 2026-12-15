@@ -1,62 +1,53 @@
 Metadata-Version: 2.4
 Name: pygame-framecraft
 Version: 1.0.0
-Summary: A lightweight educational game framework built on top of Pygame.
+Summary: A lightweight educational Python framework for 2D games, physics and interactive simulations built on top of Pygame.
 Author: CodeRoom
 License-Expression: MIT
 Project-URL: Homepage, https://www.coderoom.eu/en/framecraft
 Project-URL: Repository, https://github.com/gab211/pygame-framecraft
 Project-URL: Issues, https://github.com/gab211/pygame-framecraft/issues
-Keywords: pygame,education,game-development,teaching,python,coderoom
+Keywords: pygame,education,game-development,teaching,python,coderoom,physics,simulation,stem,simspec
 Classifier: Intended Audience :: Education
 Classifier: Programming Language :: Python :: 3
 Classifier: Programming Language :: Python :: 3 :: Only
 Classifier: Topic :: Education
 Classifier: Topic :: Games/Entertainment
+Classifier: Topic :: Scientific/Engineering :: Physics
 Requires-Python: >=3.9
 Description-Content-Type: text/markdown
 License-File: LICENSE
 Requires-Dist: pygame>=2.5
+Provides-Extra: test
+Requires-Dist: pytest>=7; extra == "test"
 Dynamic: license-file
 
-# frameCraft
+# frameCraft — Build. Simulate. Explore.
 
-A lightweight educational game framework built on a pygame-compatible API.
+frameCraft is an independent open-source Python framework for educational 2D games, physics and interactive experiments. It builds on Pygame for presentation while its physics and simulation modules can also run headlessly.
 
-**frameCraft** is designed for teaching and beginner-friendly game development. The same game code can run:
+## The five modules
 
-- inside **CodeRoom** using its pygame-light host runtime
-- locally with standard **CPython + pygame**
+| Module | Purpose |
+| --- | --- |
+| `frameCraft` | Game configuration, scenes, entities, input, rules and runtime |
+| `frameCraftGFX` | Entity graphics, drawing primitives and visual particle effects |
+| `frameCraftUI` | Anchored text overlays and context-bound display |
+| `frameCraftPhysics` | Independent 2D rigid-body physics, contacts, sensors and raycasts |
+| `frameCraftSim` | SimSpec 0.1 experiments, controls, measurements, randomness and statistics |
 
-> frameCraft is an independent project built on top of pygame-compatible APIs. It is not affiliated with or maintained by the pygame project.
+## Documentation
 
-## Installation
+Start at the [documentation index](docs/index.md). It links the [getting-started guide](docs/getting-started.md), [architecture](docs/architecture.md), full [API reference](docs/api/core.md), [SimSpec reference](docs/simspec/overview.md), practical [guides](docs/guides/game-development.md), and [runtime integration notes](docs/integration/coderoom.md).
 
-Once published on PyPI:
+## Installation and quick start
 
-```bash
-pip install pygame-framecraft
-```
-
-The existing import remains intentionally unchanged:
-
-```python
-import frameCraft as fc
-```
-
-This preserves compatibility with existing CodeRoom content.
-
-## Minimal standalone example
+Install the published distribution with `python -m pip install pygame-framecraft`. In a checkout, install the package with `python -m pip install -e .`. Pygame is a dependency for Core/GFX/UI; Physics and Sim can be used headlessly.
 
 ```python
 import frameCraft as fc
 
-fc.GAME(
-    "frameCraft Test",
-    window=(640, 400),
-    fps=60
-)
-
+fc.GAME("My game", window=(640, 400), fps=60)
 fc.SCENE("main")
 
 @fc.SCENE_BUILD("main")
@@ -67,102 +58,14 @@ def build(ctx):
 fc.START()
 ```
 
-## CodeRoom host integration
+See [Getting started](docs/getting-started.md) for a complete walkthrough.
 
-CodeRoom keeps ownership of its existing game loop and calls:
+## Examples and tests
 
-```python
-FC_BOOT(scene)
-FC_STEP(events, dt)
-FC_DRAW(screen)
-```
+Examples in [`examples/`](examples/): [Breakout](examples/breakout/README.md), [Flappy](examples/flappy/README.md), [Frogger](examples/frogger/README.md), [Space Invaders](examples/space_invaders/README.md), [Physics Playground](examples/physics_playground/README.md), and [Collision Lab](examples/collision_lab/README.md). Run the regression suite from the repository root with `python -m pytest`.
 
-The hosted API and the standalone API use the same frameCraft implementation.
+## Runtime notes
 
-## Source layout
+Regular Python with Pygame is the locally supported development path. Host-driven Core execution exposes `FC_BOOT`, `FC_STEP` and `FC_DRAW`; compatibility of newer modules with CodeRoom's Skulpt/Pygame host requires practical verification and is not guaranteed. See [CodeRoom integration](docs/integration/coderoom.md).
 
-Insert the three existing runtime files into `src/`:
-
-```text
-src/
-├── frameCraft.py
-├── frameCraftGFX.py
-└── frameCraftUI.py
-```
-
-Do **not** rename them for the first public version.
-
-Keeping the filenames unchanged has two advantages:
-
-1. Existing CodeRoom code using `import frameCraft as fc` remains compatible.
-2. The exact same source files can be copied into the CodeRoom deployment and packaged for PyPI.
-
-A future major version could introduce a conventional lowercase package layout if desired, but that should be treated as a separate compatibility decision.
-
-## Project layout
-
-```text
-pygame-framecraft/
-├── .github/
-│   └── workflows/
-├── src/
-│   ├── frameCraft.py
-│   ├── frameCraftGFX.py
-│   └── frameCraftUI.py
-├── examples/
-├── tests/
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-├── LICENSE
-├── README.md
-├── pyproject.toml
-└── .gitignore
-```
-
-## Build
-
-Install the build tool:
-
-```bash
-python -m pip install build
-```
-
-Build wheel and source distribution:
-
-```bash
-python -m build
-```
-
-The package configuration deliberately publishes the three existing modules from `src/` without requiring a source-code rename.
-
-## CodeRoom runtime artifact
-
-For CodeRoom deployments, the release workflow creates a small ZIP containing exactly:
-
-```text
-frameCraft.py
-frameCraftGFX.py
-frameCraftUI.py
-```
-
-This lets GitHub remain the development source of truth while CodeRoom can continue shipping the same three files under:
-
-```text
-jsEditor.App/scripts/python/
-```
-
-## Versioning
-
-Use semantic version tags:
-
-```text
-v0.1.0
-v0.2.0
-v1.0.0
-```
-
-CodeRoom should always reference a fixed release version rather than `main` or `latest`.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+frameCraft is independent of and not affiliated with the Pygame project. See [CONTRIBUTING.md](CONTRIBUTING.md) and [LICENSE](LICENSE).
