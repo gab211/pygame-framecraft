@@ -74,16 +74,16 @@ def main():
                 contact = frame.vars.get("last")
                 if contact is not None:
                     px, py = 400 + contact.point[0]*48, 337 - contact.point[1]*48
-                    ui.UI_TEXT("lab_contact", px, py, "●", size=24, color=PINK)
-                    ui.UI_TEXT("lab_normal", px + contact.normal[0]*38, py - contact.normal[1]*38, "→", size=20, color=PINK)
+                    ui.UI_TEXT("lab_contact", px, py, "*", size=24, color=PINK)
+                    ui.UI_TEXT("lab_normal", px + contact.normal[0]*38, py - contact.normal[1]*38, ">", size=20, color=PINK)
                 ui.UI_TEXT("lab_title", 24, 18, "COLLISION LAB  |  " + NAMES[frame.vars["which"]], size=27, color=CYAN)
                 ui.UI_TEXT("lab_controls", 24, 52, "LEFT / RIGHT scenario     SPACE pause     R reset", size=18, color=MUTED)
                 ui.UI_TEXT("lab_state", 24, 82, "PAUSED" if frame.vars["paused"] else "RUNNING", size=18, color=ORANGE if frame.vars["paused"] else CYAN)
                 if contact is not None:
                     ui.UI_TEXT("lab_contact_info", 24, 500, "Contact (%+.2f, %+.2f)  |  normal (%+.2f, %+.2f)" % (contact.point[0], contact.point[1], contact.normal[0], contact.normal[1]), size=18, color=INK)
-                    ui.UI_TEXT("lab_impulse", 24, 528, "Approach %.2f m/s    Normal impulse %.2f N·s" % (contact.approach_speed, contact.normal_impulse), size=18, color=INK)
+                    ui.UI_TEXT("lab_impulse", 24, 528, "Approach %.2f m/s    Normal impulse %.2f N*s" % (contact.approach_speed, contact.normal_impulse), size=18, color=INK)
                 else:
-                    ui.UI_TEXT("lab_contact_info", 24, 510, "Waiting for impact — velocity arrows show initial motion.", size=18, color=MUTED)
+                    ui.UI_TEXT("lab_contact_info", 24, 510, "Waiting for impact - velocity arrows show initial motion.", size=18, color=MUTED)
             fc.RULE(sync)
 
         make_draw_entities()

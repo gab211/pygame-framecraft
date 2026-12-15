@@ -159,3 +159,30 @@ def test_off_center_rotating_collision_and_simspec_reset():
     model.reset()
     body = model.world.by_name['crate']
     assert body.angle == 12 and body.angular_velocity == 30
+
+
+@pytest.mark.parametrize("angle", [0, 15])
+def test_off_center_rotational_collision_does_not_increase_kinetic_energy(angle):
+    world = ph.World(gravity=(0, 0), fixed_dt=1.0/120)
+    box = world.add('box', ph.Box(position=(0, 0), size=(2, 1), angle=angle,
+                                  mass=2, fixed_rotation=False, restitution=0.4, friction=0.2))
+    ball = world.add('ball', ph.Circle(position=(-1.05, 0.35), velocity=(3, 0),
+                                       radius=0.3, mass=0.5, fixed_rotation=False,
+                                       restitution=0.4, friction=0.2))
+    before = world.kinetic_energy()
+    world.tick()
+    assert box.angular_velocity != 0
+    assert world.kinetic_energy() <= before + 1e-10
+
+
+def test_dissipative_rotating_body_settles_without_energy_gain():
+    world = ph.World(gravity=(0, -9.8), fixed_dt=1.0/120)
+    world.add('floor', ph.Box(position=(0, -0.25), size=(8, 0.5), static=True,
+                              restitution=0, friction=0.8))
+    body = world.add('box', ph.Box(position=(0, 0.3), size=(1, 0.6),
+                                   fixed_rotation=False, restitution=0, friction=0.7))
+    for unused_step in range(1200):
+        world.tick()
+    assert world.kinetic_energy() == pytest.approx(0, abs=1e-9)
+    assert body.speed() == pytest.approx(0, abs=1e-9)
+

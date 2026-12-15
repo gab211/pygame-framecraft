@@ -38,7 +38,7 @@ See [Getting started](docs/getting-started.md) for a complete walkthrough.
 
 ## Examples and tests
 
-Examples in [`examples/`](examples/): [Breakout](examples/breakout/README.md), [Flappy](examples/flappy/README.md), [Frogger](examples/frogger/README.md), [Space Invaders](examples/space_invaders/README.md), [Physics Playground](examples/physics_playground/README.md), and [Collision Lab](examples/collision_lab/README.md). Run the regression suite from the repository root with `python -m pytest`.
+Examples in [`examples/`](examples/): [Breakout](examples/breakout/README.md), [Flappy](examples/flappy/README.md), [Frogger](examples/frogger/README.md), [Space Invaders](examples/space_invaders/README.md), [Physics Playground](examples/physics_playground/README.md), [Collision Lab](examples/collision_lab/README.md), [Robot Sensors](examples/robot_sensors/README.md), and [Traffic Lab](examples/traffic_lab/README.md).
 
 ## Runtime notes
 

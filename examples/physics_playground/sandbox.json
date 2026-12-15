@@ -37,7 +37,7 @@
   "controls": [
     {"label":"Pause / Resume [Space]","action":"pause","keys":["space"]},
     {"label":"Reset [R]","action":"reset","keys":["r"]},
-    {"label":"Gravity − [−]","action":"gravity_down","keys":["-","minus"]},
+    {"label":"Gravity - [-]","action":"gravity_down","keys":["-","minus"]},
     {"label":"Gravity + [+]","action":"gravity_up","keys":["+","equals"]}
   ],
   "paused": false

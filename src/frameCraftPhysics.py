@@ -381,7 +381,11 @@ def resolve(a, b, c):
     rbx,rby=point[0]-b.x,point[1]-b.y
     cross_a=rax*ny-ray*nx
     cross_b=rbx*ny-rby*nx
-    inv = a.inv_mass+b.inv_mass+cross_a*cross_a*a.inv_inertia*math.pi/180.0+cross_b*cross_b*b.inv_inertia*math.pi/180.0
+    inv = (
+        a.inv_mass + b.inv_mass
+        + cross_a * cross_a * a.inv_inertia
+        + cross_b * cross_b * b.inv_inertia
+    )
     if inv == 0:
         return 0.0
     correction = max(0.0, p-0.00001)*0.9/(a.inv_mass+b.inv_mass or inv)
@@ -389,6 +393,8 @@ def resolve(a, b, c):
     a.y -= correction*a.inv_mass*ny
     b.x += correction*b.inv_mass*nx
     b.y += correction*b.inv_mass*ny
+    rax, ray = point[0] - a.x, point[1] - a.y
+    rbx, rby = point[0] - b.x, point[1] - b.y
     wa=a.angular_velocity*math.pi/180.0
     wb=b.angular_velocity*math.pi/180.0
     vx, vy = b.vx-wb*rby-a.vx+wa*ray, b.vy+wb*rbx-a.vy-wa*rax
@@ -399,9 +405,15 @@ def resolve(a, b, c):
     j = -(1+e)*vn/inv
     a.apply_impulse((-j*nx, -j*ny),point)
     b.apply_impulse((j*nx, j*ny),point)
+    wa = a.angular_velocity * math.pi / 180.0
+    wb = b.angular_velocity * math.pi / 180.0
     tx, ty = -ny, nx
     vt = (b.vx-wb*rby-a.vx+wa*ray)*tx+(b.vy+wb*rbx-a.vy-wa*rax)*ty
-    tangent_inv=a.inv_mass+b.inv_mass+(rax*ty-ray*tx)**2*a.inv_inertia*math.pi/180.0+(rbx*ty-rby*tx)**2*b.inv_inertia*math.pi/180.0
+    tangent_inv = (
+        a.inv_mass + b.inv_mass
+        + (rax * ty - ray * tx)**2 * a.inv_inertia
+        + (rbx * ty - rby * tx)**2 * b.inv_inertia
+    )
     limit = j*math.sqrt(a.friction*b.friction)
     jt = max(-limit, min(limit, -vt/tangent_inv)) if tangent_inv else 0.0
     a.apply_impulse((-jt*tx, -jt*ty),point)
@@ -410,23 +422,41 @@ def resolve(a, b, c):
 
 
 def _contact_point(a, b, c):
-    """Representative world point, averaging shape support points along normal."""
-    nx, ny, unused = c
-    if a.shape == 'circle':
-        pa = (a.x+nx*a.radius, a.y+ny*a.radius)
-    else:
-        points = world_vertices(a)
-        value = max([p[0]*nx+p[1]*ny for p in points])
-        support = [p for p in points if abs(p[0]*nx+p[1]*ny-value)<1e-8]
-        pa = (sum([p[0] for p in support])/len(support),sum([p[1] for p in support])/len(support))
-    if b.shape == 'circle':
-        pb = (b.x-nx*b.radius, b.y-ny*b.radius)
-    else:
-        points = world_vertices(b)
-        value = min([p[0]*nx+p[1]*ny for p in points])
-        support = [p for p in points if abs(p[0]*nx+p[1]*ny-value) < 1e-8]
-        pb = (sum([p[0] for p in support])/len(support), sum([p[1] for p in support])/len(support))
-    return ((pa[0]+pb[0])*0.5, (pa[1]+pb[1])*0.5)
+    nx, ny, _ = c
+    tx, ty = -ny, nx
+
+    def feature(body, sign):
+        if body.shape == 'circle':
+            points = [
+                (body.x + sign * nx * body.radius,
+                 body.y + sign * ny * body.radius)
+            ]
+        else:
+            points = world_vertices(body)
+
+        n = max(
+            sign * (x * nx + y * ny)
+            for x, y in points
+        )
+
+        ts = [
+            x * tx + y * ty
+            for x, y in points
+            if abs(sign * (x * nx + y * ny) - n) < 1e-8
+        ]
+
+        return sign * n, min(ts), max(ts)
+
+    an, alo, ahi = feature(a, 1)
+    bn, blo, bhi = feature(b, -1)
+
+    t = (max(alo, blo) + min(ahi, bhi)) * 0.5
+    n = (an + bn) * 0.5
+
+    return (
+        n * nx + t * tx,
+        n * ny + t * ty
+    )
 
 
 class ContactInfo(object):

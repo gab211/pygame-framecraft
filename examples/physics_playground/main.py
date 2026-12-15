@@ -24,9 +24,6 @@ def main():
     with open(os.path.join(HERE, "sandbox.json"), "r") as source:
         specification = json.load(source)
     simulation = sim.Simulation(specification)
-    # SimSpec parameter bindings are staged; start with the configured magnitude.
-    simulation.world.gravity = (0, -simulation.parameters["gravity"])
-
     # The current Sim installer assigns Entity.angle, which is not part of Core's
     # slotted public Entity model. Install the same scene using public bindings and
     # represent every rotated rectangle as an already-rotated GFX polygon.
@@ -46,7 +43,6 @@ def main():
     @fc.SCENE_BUILD(scene)
     def build(ctx):
         simulation.reset()
-        simulation.world.gravity = (0, -simulation.parameters["gravity"])
         simulation.bindings = []
         for body in simulation.world.bodies:
             entity = fc.ENTITY("sim_" + body.name)
