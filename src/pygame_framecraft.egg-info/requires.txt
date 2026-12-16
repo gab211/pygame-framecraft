@@ -1,4 +1,0 @@
-pygame>=2.5
-
-[test]
-pytest>=7

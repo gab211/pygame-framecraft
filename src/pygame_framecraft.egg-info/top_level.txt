@@ -1,5 +1,0 @@
-frameCraft
-frameCraftGFX
-frameCraftPhysics
-frameCraftSim
-frameCraftUI
