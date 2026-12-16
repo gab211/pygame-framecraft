@@ -688,5 +688,4 @@ class EntityBinding(object):
         b,e = self.body,self.entity
         e.x = self.origin[0]+b.x*self.scale
         e.y = self.origin[1]-b.y*self.scale
-        e.angle = -b.angle
         e.vx = e.vy = 0.0

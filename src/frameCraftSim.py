@@ -15,6 +15,40 @@ except NameError:
 SCHEMA_VERSION = '0.1'
 
 
+class _ParkMillerRandom(object):
+    """Small private RNG for Python hosts without random.Random."""
+    _MODULUS = 2147483647
+    _MULTIPLIER = 16807
+
+    def __init__(self, seed=None):
+        if seed is None:
+            seed = 1
+        try:
+            seed = int(seed)
+        except (TypeError, ValueError, OverflowError):
+            seed = sum([ord(character) for character in str(seed)])
+        self.state = seed % (self._MODULUS - 1) + 1
+
+    def random(self):
+        self.state = (self.state * self._MULTIPLIER) % self._MODULUS
+        return (self.state - 1) / float(self._MODULUS - 1)
+
+    def randint(self, low, high):
+        return low + int(self.random() * (high - low + 1))
+
+    def choice(self, values):
+        if not values:
+            raise IndexError('Cannot choose from an empty sequence')
+        return values[int(self.random() * len(values))]
+
+
+def _random_factory(seed):
+    random_class = getattr(random, 'Random', None)
+    if random_class is not None:
+        return random_class(seed)
+    return _ParkMillerRandom(seed)
+
+
 class Statistics(object):
     """Incremental numeric stats; variance is population variance (Welford)."""
     def __init__(self):
@@ -144,7 +178,7 @@ class Simulation(object):
         self._event_busy = False
         self._timer_next = {}
         self.seed=self.spec.get('seed')
-        self.random=random.Random(self.seed)
+        self.random=_random_factory(self.seed)
         self.random_sources=self.spec.get('randomSources',{})
         for name,source in self.random_sources.items():
             _id(name); _check(source,'randomSource')
@@ -224,7 +258,7 @@ class Simulation(object):
 
     def reset(self):
         self._event_generation += 1
-        self.random=random.Random(self.seed)
+        self.random=_random_factory(self.seed)
         for statistic in self.statistics.values(): statistic.reset()
         self._timer_next = {}
         self.vars = dict([(k,ph.number(v['default'],k)) for k,v in self.spec.get('variables',{}).items()])
@@ -393,7 +427,9 @@ class Simulation(object):
                 source=self.random_sources[a['source']]
                 values=source['values']; weights=source.get('weights')
                 self.vars[a['variable']]=self.choose(values,weights)
-            elif k=='effect' and self.effect_handler is not None:
+            elif k=='effect':
+                if self.effect_handler is None:
+                    continue
                 pos=a.get('position',[0,0])
                 if pos=='contact' and event and 'contact' in event: pos=event['contact'].point
                 elif isinstance(pos,basestring) and pos in self.world.by_name:
@@ -528,7 +564,6 @@ class Simulation(object):
                 else:
                     part = gfx.P_RECT(-w/2.0,-h/2.0,w,h,fill=color)
                 gfx.set_gfx(e,[part])
-                e.angle = -b.angle
                 sim.bindings.append(ph.EntityBinding(b,e,scale,origin))
             cols = max(1,width//130)
             for i,c in enumerate(controls):
@@ -546,6 +581,11 @@ class Simulation(object):
                 sim.update(ctx.dt)
                 for binding in sim.bindings:
                     binding.sync()
+                    b=binding.body
+                    if b.shape in ('box','polygon'):
+                        pts=ph.world_vertices(b)
+                        local=[((p[0]-b.x)*scale,-(p[1]-b.y)*scale) for p in pts]
+                        gfx.set_gfx(binding.entity,[gfx.P_POLY(local,fill=sim.colors[b.name])])
                 ctx.vars['sim_status'] = ('Pause' if sim.paused else 'Run')+' | t=%.2f s'%sim.world.time
                 ctx.vars['sim_parameters'] = ' | '.join([str(k)+'=%.2f'%sim.parameters[k] for k in sim.parameters])
                 values = sim.measure()

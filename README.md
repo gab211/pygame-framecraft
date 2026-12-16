@@ -1,4 +1,4 @@
-# frameCraft — Build. Simulate. Explore.
+# frameCraft – Build. Simulate. Explore.
 
 frameCraft is an independent open-source Python framework for educational 2D games, physics and interactive experiments. It builds on Pygame for presentation while its physics and simulation modules can also run headlessly.
 
@@ -14,11 +14,23 @@ frameCraft is an independent open-source Python framework for educational 2D gam
 
 ## Documentation
 
-Start at the [documentation index](docs/index.md). It links the [getting-started guide](docs/getting-started.md), [architecture](docs/architecture.md), full [API reference](docs/api/core.md), [SimSpec reference](docs/simspec/overview.md), practical [guides](docs/guides/game-development.md), and [runtime integration notes](docs/integration/coderoom.md).
+Start at the [documentation index](docs/index.md). It links the [getting-started guide](docs/getting-started.md), [architecture](docs/architecture.md), full [API reference](docs/api/core.md), [SimSpec reference](docs/simspec/overview.md), practical [guides](docs/guides/game-development.md), [AI Engine Contract](docs/ai/engine-contract.md) and [AI Generation Guidelines](docs/ai/generation-guidelines.md), and [runtime integration notes](docs/integration/coderoom.md).
 
 ## Installation and quick start
 
-Install the published distribution with `python -m pip install pygame-framecraft`. In a checkout, install the package with `python -m pip install -e .`. Pygame is a dependency for Core/GFX/UI; Physics and Sim can be used headlessly.
+Install the published distribution with:
+
+```bash
+pip install pygame-framecraft
+```
+
+To update:
+
+```bash
+pip install --upgrade pygame-framecraft
+```
+
+In a checkout, install the package with `python -m pip install -e .`. Pygame is a dependency for Core/GFX/UI; Physics and Sim can be used headlessly.
 
 ```python
 import frameCraft as fc
@@ -38,10 +50,12 @@ See [Getting started](docs/getting-started.md) for a complete walkthrough.
 
 ## Examples and tests
 
-Examples in [`examples/`](examples/): [Breakout](examples/breakout/README.md), [Flappy](examples/flappy/README.md), [Frogger](examples/frogger/README.md), [Space Invaders](examples/space_invaders/README.md), [Physics Playground](examples/physics_playground/README.md), [Collision Lab](examples/collision_lab/README.md), [Robot Sensors](examples/robot_sensors/README.md), and [Traffic Lab](examples/traffic_lab/README.md).
+Legacy: [Breakout](examples/breakout/README.md), [Flappy](examples/flappy/README.md), [Frogger](examples/frogger/README.md), and [Space Invaders](examples/space_invaders/README.md).
+
+New: [Physics Playground](examples/physics_playground/README.md), [Collision Lab](examples/collision_lab/README.md), [Effects Showcase](examples/effects_showcase/README.md), [Pachinko](examples/pachinko/README.md), [Robot Sensors](examples/robot_sensors/README.md), [Traffic Lab](examples/traffic_lab/README.md), [Braking Lab](examples/braking_lab/README.md), and [Casino Lab](examples/casino_lab/README.md).
 
 ## Runtime notes
 
-Regular Python with Pygame is the locally supported development path. Host-driven Core execution exposes `FC_BOOT`, `FC_STEP` and `FC_DRAW`; compatibility of newer modules with CodeRoom's Skulpt/Pygame host requires practical verification and is not guaranteed. See [CodeRoom integration](docs/integration/coderoom.md).
+Regular Python with Pygame is the locally supported development path. Integration of the extended engine with CodeRoom has been manually confirmed; this does not establish compatibility of every desktop API or every example under Skulpt. Host-driven Core execution exposes `FC_BOOT`, `FC_STEP` and `FC_DRAW`. See [CodeRoom integration](docs/integration/coderoom.md).
 
 frameCraft is independent of and not affiliated with the Pygame project. See [CONTRIBUTING.md](CONTRIBUTING.md) and [LICENSE](LICENSE).

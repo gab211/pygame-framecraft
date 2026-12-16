@@ -92,6 +92,18 @@ def test_declarative_collision_sensor_variables_and_effect_coordinates():
     assert model.vars['hits']==1
 
 
+def test_declarative_effect_without_handler_is_skipped():
+    model=sim.Simulation(make_spec(actions={'visual':[{'type':'effect','effect':'sparks'}]}))
+    model.action('visual')
+
+
+def test_entity_binding_accepts_core_compatible_entity_without_angle():
+    class Entity(object):
+        space='px'
+    entity=Entity()
+    ph.EntityBinding(ph.Box(angle=25),entity,scale=10,origin=(100,200))
+    assert (entity.x,entity.y)==(100,200)
+    assert not hasattr(entity,'angle')
 def test_timer_pause_single_step_and_reset_lifecycle():
     spec=make_spec(world={'gravity':[0,0],'fixed_dt':0.1},variables={'count':{'default':0}},
         events=[{'on':'timer','after':0.1,'actions':[{'type':'addVariable','variable':'count','amount':1}]},
@@ -124,6 +136,26 @@ def test_random_seed_reset_independence_and_simspec():
     assert a.vars['result']==result
     c=sim.Simulation(spec); d=sim.Simulation(spec)
     assert c.random_int(1,100)==d.random_int(1,100)
+
+
+def test_random_fallback_loads_and_resets_without_random_class(monkeypatch):
+    monkeypatch.delattr(sim.random, 'Random', raising=False)
+    simulation=sim.Simulation(make_spec(seed=42))
+    first=simulation.random.random()
+    simulation.reset()
+    assert simulation.random.random()==first
+
+
+def test_random_fallback_is_simulation_local_and_supports_operations(monkeypatch):
+    monkeypatch.delattr(sim.random, 'Random', raising=False)
+    spec=make_spec(seed=123)
+    a=sim.Simulation(spec); b=sim.Simulation(spec)
+    sequence=[a.random_float(),a.random_int(1,10),a.choose(['x','y','z'])]
+    assert sequence==[b.random_float(),b.random_int(1,10),b.choose(['x','y','z'])]
+    assert a.random is not b.random
+    assert 0.0 <= sequence[0] < 1.0
+    assert 1 <= sequence[1] <= 10
+    assert sequence[2] in ['x','y','z']
 
 
 def test_statistics_known_values_histogram_and_reset():

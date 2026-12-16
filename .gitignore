@@ -12,6 +12,8 @@ build/
 dist/
 *.egg-info/
 pygame_framecraft-*/
+pytest.out
+pytest.err
 
 # VS Code
 .vscode/
