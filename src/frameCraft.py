@@ -716,7 +716,9 @@ def _fc_render(screen):
         if not b.visible:
             continue
 
-        st = b.style or {}
+        st = b.style
+        if not st:
+            st = {}
 
         # Defaults: white border/text like before, but with semi-transparent background
         # NOTE: pygame in some envs may ignore alpha on draw.rect; we still keep RGBA for compatibility.
