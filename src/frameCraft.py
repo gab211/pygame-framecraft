@@ -726,6 +726,10 @@ def _fc_render(screen):
 
         border_w = _safe_int(st.get("border_w", 2), 2)
         font_size = _safe_int(st.get("font", 20), 20)
+        # VBUTTON style: icon selects a vector symbol; min_font and padding
+        # control the smallest text size and the text's inner margin.
+        min_font = max(1, _safe_int(st.get("min_font", 10), 10))
+        padding = max(0, _safe_int(st.get("padding", 4), 4))
 
         # background
         try:
@@ -741,12 +745,86 @@ def _fc_render(screen):
         except Exception:
             pass
 
-        # label
-        if b.label:
+        # Icons use only pygame.draw primitives, so they do not depend on fonts.
+        icon = st.get("icon")
+        known_icons = ("plus", "minus", "left", "right", "up", "down",
+                       "play", "pause", "stop", "reset", "step", "check", "close")
+        if icon is None and isinstance(b.label, basestring):
+            icon_labels = {"+": "plus", "-": "minus", "−": "minus",
+                           "←": "left", "→": "right", "↑": "up", "↓": "down",
+                           "▶": "play", "►": "play"}
+            icon = icon_labels.get(b.label.strip())
+        if isinstance(icon, basestring):
+            icon = icon.lower()
+        if icon in known_icons:
             try:
-                _CTX._draw_text(screen, b.label, b.rect.x + 8, b.rect.y + 6, size=font_size, color=fg)
+                # Keep a proportional margin and center all geometry in the button.
+                cx = b.rect.x + b.rect.w // 2
+                cy = b.rect.y + b.rect.h // 2
+                unit = max(1, min(b.rect.w, b.rect.h) * 2 // 5)
+                thick = max(1, unit // 5)
+                if icon in ("plus", "minus"):
+                    pygame.draw.line(screen, fg, (cx-unit//2, cy), (cx+unit//2, cy), thick)
+                    if icon == "plus":
+                        pygame.draw.line(screen, fg, (cx, cy-unit//2), (cx, cy+unit//2), thick)
+                elif icon in ("left", "right", "up", "down"):
+                    vectors = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
+                    dx, dy = vectors[icon]
+                    tip = (cx + dx*unit//2, cy + dy*unit//2)
+                    pygame.draw.line(screen, fg, (cx-dx*unit//2, cy-dy*unit//2), tip, thick)
+                    pygame.draw.line(screen, fg, tip, (tip[0]-dx*unit//2-dy*unit//2, tip[1]-dy*unit//2+dx*unit//2), thick)
+                    pygame.draw.line(screen, fg, tip, (tip[0]-dx*unit//2+dy*unit//2, tip[1]-dy*unit//2-dx*unit//2), thick)
+                elif icon == "play":
+                    pygame.draw.polygon(screen, fg, [(cx-unit//2, cy-unit//2), (cx+unit//2, cy), (cx-unit//2, cy+unit//2)], 0)
+                elif icon == "pause":
+                    pygame.draw.rect(screen, fg, pygame.Rect(cx-unit//2, cy-unit//2, max(1, unit//3), unit), 0)
+                    pygame.draw.rect(screen, fg, pygame.Rect(cx+unit//6, cy-unit//2, max(1, unit//3), unit), 0)
+                elif icon == "stop":
+                    pygame.draw.rect(screen, fg, pygame.Rect(cx-unit//2, cy-unit//2, unit, unit), 0)
+                elif icon == "reset":
+                    pygame.draw.arc(screen, fg, pygame.Rect(cx-unit//2, cy-unit//2, unit, unit), 0.5, 5.5, thick)
+                    pygame.draw.polygon(screen, fg, [(cx-unit//2, cy-unit//2), (cx-unit//2+thick*3, cy-unit//2), (cx-unit//2, cy-unit//2+thick*3)], 0)
+                elif icon == "step":
+                    pygame.draw.polygon(screen, fg, [(cx-unit//2, cy-unit//2), (cx+unit//4, cy), (cx-unit//2, cy+unit//2)], 0)
+                    pygame.draw.line(screen, fg, (cx+unit//2, cy-unit//2), (cx+unit//2, cy+unit//2), thick)
+                elif icon == "check":
+                    pygame.draw.line(screen, fg, (cx-unit//2, cy), (cx-unit//8, cy+unit//3), thick)
+                    pygame.draw.line(screen, fg, (cx-unit//8, cy+unit//3), (cx+unit//2, cy-unit//2), thick)
+                else:  # close
+                    pygame.draw.line(screen, fg, (cx-unit//2, cy-unit//2), (cx+unit//2, cy+unit//2), thick)
+                    pygame.draw.line(screen, fg, (cx-unit//2, cy+unit//2), (cx+unit//2, cy-unit//2), thick)
+                continue
             except Exception:
-                _CTX._draw_text(screen, b.label, b.rect.x + 8, b.rect.y + 6, size=font_size)
+                pass
+
+        # Text is measured from the rendered surface, shrunk to fit, then
+        # ellipsized at the minimum font. Coordinates are centered in the button.
+        label = b.label
+        if label:
+            try:
+                available_w = max(0, b.rect.w - 2*padding)
+                available_h = max(0, b.rect.h - 2*padding)
+                size = max(min_font, font_size)
+                font = pygame.font.Font(None, size)
+                surf = font.render(str(label), 1, fg)
+                sw, sh = surf.get_size()
+                while size > min_font and (sw > available_w or sh > available_h):
+                    size -= 1
+                    font = pygame.font.Font(None, size)
+                    surf = font.render(str(label), 1, fg)
+                    sw, sh = surf.get_size()
+                if sw > available_w:
+                    text = str(label)
+                    ellipsis = "..."
+                    while text and font.render(text + ellipsis, 1, fg).get_size()[0] > available_w:
+                        text = text[:-1]
+                    text = text + ellipsis
+                    surf = font.render(text, 1, fg)
+                    sw, sh = surf.get_size()
+                if sw <= available_w and sh <= available_h:
+                    screen.blit(surf, (b.rect.x + (b.rect.w-sw)//2, b.rect.y + (b.rect.h-sh)//2))
+            except Exception:
+                pass
 
     # debug HUD
     if _CTX.debug:
