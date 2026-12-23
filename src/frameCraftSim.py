@@ -49,6 +49,46 @@ def _random_factory(seed):
     return _ParkMillerRandom(seed)
 
 
+def _validate_callback_fields(callback, fields):
+    if not callable(callback):
+        raise ValueError('callback must be callable')
+    pairs = []
+    if isinstance(fields, dict):
+        if any(not isinstance(source, basestring) or not source for source in fields):
+            raise ValueError('Field names must be non-empty strings')
+        sources = list(fields.keys())
+        sources.sort()
+        for source in sources:
+            pairs.append((source, fields[source]))
+    elif isinstance(fields, (list, tuple)):
+        for source in fields:
+            pairs.append((source, source))
+    else:
+        raise ValueError('fields must be a list, tuple, or dictionary')
+    outputs = []
+    for source, output_name in pairs:
+        if not isinstance(source, basestring) or not source or not isinstance(output_name, basestring) or not output_name:
+            raise ValueError('Field names must be non-empty strings')
+        if output_name in outputs:
+            raise ValueError('Output field names must be unique')
+        outputs.append(output_name)
+    return list(pairs)
+
+
+def _transfer_numeric(callback, fields, resolve):
+    for source, output_name in fields:
+        exists, value = resolve(source)
+        if not exists:
+            continue
+        if isinstance(value, bool):
+            value = 1 if value else 0
+        elif not isinstance(value, (int, float)):
+            continue
+        if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+            continue
+        callback(output_name, value)
+
+
 class Statistics(object):
     """Incremental numeric stats; variance is population variance (Welford)."""
     def __init__(self):
@@ -88,6 +128,414 @@ class Statistics(object):
                 if edges[i] <= value < edges[i+1] or (i==len(bins)-1 and value==edges[i+1]):
                     bins[i]+=count; break
         return bins
+
+
+class ExperimentSeries(object):
+    """Plan bounded parameter trials and store independent result snapshots."""
+    def __init__(self, limit=1000):
+        self._validate_integer(limit, 'limit', positive=True)
+        self._trials = []
+        self._results = []
+        self._index = 0
+        self.limit = limit
+        self._simulation = None
+        self._state = 'idle'
+        self._duration = None
+        self._measure_names = None
+        self._until = None
+        self._evaluate = None
+        self._base_parameters = None
+        self._base_seed = None
+        self._trial_active = False
+        self._trial_world = None
+        self._trial_start_time = None
+        self._result_callback = None
+        self._result_fields = []
+
+    def bind_results(self, callback, fields):
+        self._result_fields = _validate_callback_fields(callback, fields)
+        self._result_callback = callback
+        return self
+
+    def unbind_results(self):
+        self._result_callback = None
+        self._result_fields = []
+        return self
+
+    def _active(self):
+        return self._state in ('running', 'paused')
+
+    def _ensure_idle(self):
+        if self._active() or self._state == 'finished':
+            raise ValueError('Cannot change an active experiment plan')
+
+    def _validate_integer(self, value, name, positive=False):
+        if isinstance(value, bool) or not isinstance(value, int) or (positive and value <= 0):
+            raise ValueError(name+' must be a positive integer' if positive else name+' must be an integer')
+
+    def _value(self, value, name):
+        if value is None or isinstance(value, (basestring, bool, int)):
+            return value
+        if isinstance(value, float):
+            if math.isnan(value) or math.isinf(value):
+                raise ValueError(name+' must be finite')
+            return value
+        raise ValueError(name+' must be a supported scalar value')
+
+    def _values(self, values):
+        copied = {}
+        for name, value in values.items():
+            if not isinstance(name, basestring):
+                raise ValueError('Result names must be strings')
+            copied[name] = self._value(value, str(name))
+        return copied
+
+    def _seed(self, parameters):
+        copied = self._values(parameters)
+        seed = copied.pop('seed', None)
+        if seed is not None:
+            self._validate_integer(seed, 'seed')
+        return seed, copied
+
+    def _room(self, amount):
+        if len(self._trials) + amount > self.limit:
+            raise ValueError('Experiment limit exceeded')
+
+    def _append(self, seed, parameters):
+        self._trials.append({'run':len(self._trials)+1, 'seed':seed,
+                             'parameters':dict(parameters)})
+
+    def add(self, **parameters):
+        self._ensure_idle()
+        self._room(1)
+        seed, values = self._seed(parameters)
+        self._append(seed, values)
+        return self
+
+    def sweep(self, name, start, stop, step, **parameters):
+        self._ensure_idle()
+        if not isinstance(name, basestring) or not name or name == 'seed':
+            raise ValueError('Invalid sweep parameter name')
+        start = self._value(start, 'start')
+        stop = self._value(stop, 'stop')
+        step = self._value(step, 'step')
+        if isinstance(start, bool) or not isinstance(start, (int, float)) or isinstance(stop, bool) or not isinstance(stop, (int, float)) or isinstance(step, bool) or not isinstance(step, (int, float)):
+            raise ValueError('Sweep bounds and step must be numeric')
+        if step == 0 or (start < stop and step < 0) or (start > stop and step > 0):
+            raise ValueError('Invalid sweep step direction')
+        seed, values = self._seed(parameters)
+        if name in values:
+            raise ValueError('Sweep name conflicts with a parameter')
+        if start == stop:
+            count = 1
+        else:
+            distance = (stop - start) / float(step)
+            if distance < 0:
+                raise ValueError('Invalid sweep step direction')
+            nearest = int(round(distance))
+            tolerance = 1e-10 * max(1.0, abs(distance))
+            count = nearest + 1 if abs(distance - nearest) <= tolerance else int(math.floor(distance)) + 1
+        self._room(count)
+        for index in range(count):
+            row = dict(values)
+            row[name] = start + index * step
+            self._append(seed, row)
+        return self
+
+    def repeat(self, count, seed=None, **parameters):
+        self._ensure_idle()
+        self._validate_integer(count, 'count', positive=True)
+        if seed is not None:
+            self._validate_integer(seed, 'seed')
+        values = self._values(parameters)
+        if 'seed' in values:
+            raise ValueError('seed must be supplied separately')
+        self._room(count)
+        for index in range(count):
+            self._append(None if seed is None else seed + index, values)
+        return self
+
+    def count(self):
+        return len(self._trials)
+
+    def completed(self):
+        return len(self._results)
+
+    def progress(self):
+        return 0.0 if not self._trials else self.completed() / float(self.count())
+
+    def current(self):
+        if self._index >= len(self._trials):
+            return None
+        trial = self._trials[self._index]
+        return {'run':trial['run'], 'seed':trial['seed'],
+                'parameters':dict(trial['parameters'])}
+
+    def record(self, **values):
+        trial = self.current()
+        if trial is None:
+            return False
+        result_values = self._values(values)
+        self._results.append({'run':trial['run'], 'seed':trial['seed'],
+                              'parameters':dict(trial['parameters']),
+                              'values':result_values})
+        self._index += 1
+        if self._result_callback is not None:
+            self._transfer_result(self._results[-1])
+        return True
+
+    def _transfer_result(self, result):
+        _transfer_numeric(self._result_callback, self._result_fields,
+                          lambda name: self._resolve(result, name))
+
+    def run(self, simulation, duration, measure=None, until=None, evaluate=None):
+        if isinstance(duration, bool):
+            raise ValueError('duration must be finite and positive')
+        try:
+            duration = float(duration)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError('duration must be finite and positive')
+        if math.isnan(duration) or math.isinf(duration) or duration <= 0:
+            raise ValueError('duration must be finite and positive')
+        if measure is not None and not isinstance(measure, (list, tuple)):
+            raise ValueError('measure must be a list or tuple')
+        if until is not None and not callable(until):
+            raise ValueError('until must be callable')
+        if evaluate is not None and not callable(evaluate):
+            raise ValueError('evaluate must be callable')
+        if self._active() or self._state == 'finished' or simulation._experiment is not None:
+            return False
+        if self._state == 'finished':
+            return False
+        if not self._trials:
+            return False
+        names = None
+        if measure is not None:
+            names = list(measure)
+            supported = set(['time'])
+            supported.update(simulation.vars.keys())
+            supported.update([item['id'] for item in simulation.spec.get('measurements', [])])
+            for name in names:
+                if not isinstance(name, basestring) or name not in supported:
+                    raise ValueError('Unknown measurement: '+str(name))
+                if name in simulation.parameters:
+                    continue
+                if name != 'time' and name not in simulation.vars:
+                    definitions = [item for item in simulation.spec.get('measurements', []) if item['id'] == name]
+                    if not definitions:
+                        if name not in simulation.parameters:
+                            raise ValueError('Unknown measurement: '+str(name))
+                        continue
+                    definition = definitions[0]
+                    source = definition['source']
+                    if source != 'world.kinetic_energy':
+                        parts = source.split('.')
+                        if len(parts) != 2 or parts[0] not in simulation.world.by_name or parts[1] not in BODY_FIELDS:
+                            raise ValueError('Unknown measurement source: '+str(source))
+                elif name != 'time' and name in simulation.vars:
+                    value = simulation.vars[name]
+                    if not isinstance(value, bool) and isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+                        raise ValueError('Measurement must be finite: '+str(name))
+            if len(set(names)) != len(names):
+                raise ValueError('Duplicate measurement name')
+        for trial in self._trials:
+            for name, value in trial['parameters'].items():
+                simulation._parameter(name, value)
+        base = dict(simulation.parameters)
+        if simulation.configuration is not None:
+            for name, binding in simulation.parameter_bindings.items():
+                base[name] = simulation._parameter(name, binding.get())
+        self._reset_results()
+        self._simulation = simulation
+        self._duration = duration
+        self._measure_names = names
+        self._until = until
+        self._evaluate = evaluate
+        self._base_parameters = base
+        self._base_seed = simulation.seed
+        self._state = 'running'
+        simulation._experiment = self
+        try:
+            self._prepare_trial()
+        except Exception:
+            self._abort()
+            raise
+        return True
+
+    def _prepare_trial(self):
+        simulation = self._simulation
+        trial = self.current()
+        if trial is None:
+            return False
+        values = dict(self._base_parameters)
+        values.update(trial['parameters'])
+        for name, value in values.items():
+            simulation.set_parameter(name, value)
+        simulation.seed = self._base_seed if trial['seed'] is None else trial['seed']
+        simulation._experiment_reset = True
+        try:
+            simulation.reset()
+        finally:
+            simulation._experiment_reset = False
+        simulation.paused = False
+        self._trial_world = simulation.world
+        self._trial_start_time = simulation.world.time
+        self._trial_active = True
+        return True
+
+    def _finish_trial(self):
+        simulation = self._simulation
+        values = {}
+        if self._measure_names is not None or self._evaluate is None:
+            measured = simulation.measure()
+            if self._measure_names is None:
+                supported = set(['time'])
+                supported.update(simulation.vars.keys())
+                supported.update(simulation.parameters.keys())
+                supported.update([item['id'] for item in simulation.spec.get('measurements', [])])
+                for name, value in measured.items():
+                    if name in supported and (value is None or isinstance(value, (basestring, bool, int, float))):
+                        if not isinstance(value, float) or not (math.isnan(value) or math.isinf(value)):
+                            values[name] = value
+            else:
+                for name in self._measure_names:
+                    if name in measured:
+                        values[name] = measured[name]
+                    else:
+                        values[name] = simulation.parameters[name]
+        if self._evaluate is not None:
+            evaluated = self._evaluate(simulation)
+            if not isinstance(evaluated, dict):
+                raise ValueError('evaluate must return a dictionary')
+            for name, value in evaluated.items():
+                if not isinstance(value, bool) and isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
+                    raise ValueError('Result values must be finite')
+                values.update(self._values({name:value}))
+        self.record(**values)
+        self._trial_active = False
+        if self.current() is None:
+            self._state = 'finished'
+            simulation.paused = True
+            simulation.seed = self._base_seed
+            simulation._experiment = None
+            self._simulation = None
+        else:
+            self._trial_world = None
+            simulation.paused = False
+
+    def pause(self):
+        if self._state != 'running' or self._simulation is None:
+            return False
+        self._state = 'paused'
+        self._simulation.paused = True
+        return True
+
+    def _abort(self):
+        simulation = self._simulation
+        if simulation is not None:
+            self._state = 'stopped'
+            simulation.paused = True
+            simulation.seed = self._base_seed
+            if simulation._experiment is self:
+                simulation._experiment = None
+        self._simulation = None
+        self._trial_active = False
+        self._trial_world = None
+
+    def resume(self):
+        if self._state != 'paused' or self._simulation is None:
+            return False
+        self._state = 'running'
+        self._simulation.paused = False
+        return True
+
+    def stop(self):
+        if not self._active() or self._simulation is None:
+            return False
+        simulation = self._simulation
+        self._state = 'stopped'
+        simulation.paused = True
+        simulation.seed = self._base_seed
+        if simulation._experiment is self:
+            simulation._experiment = None
+        self._simulation = None
+        self._trial_active = False
+        self._trial_world = None
+        return True
+
+    def running(self):
+        return self._state == 'running'
+
+    def paused(self):
+        return self._state == 'paused'
+
+    def finished(self):
+        return self._state == 'finished'
+
+    def results(self):
+        return [{'run':row['run'], 'seed':row['seed'],
+                 'parameters':dict(row['parameters']), 'values':dict(row['values'])}
+                for row in self._results]
+
+    def _resolve(self, result, name):
+        if name == 'run' or name == 'seed':
+            return (name in result, result.get(name))
+        if name.startswith('parameters.'):
+            key = name[len('parameters.'):]
+            values = result['parameters']
+            return (key in values, values.get(key))
+        if name.startswith('values.'):
+            key = name[len('values.'):]
+            values = result['values']
+            return (key in values, values.get(key))
+        if name in result['values']:
+            return True, result['values'][name]
+        if name in result['parameters']:
+            return True, result['parameters'][name]
+        return False, None
+
+    def series(self, name):
+        found = []
+        for result in self._results:
+            exists, value = self._resolve(result, name)
+            if exists:
+                found.append(value)
+        return found
+
+    def points(self, x_name, y_name):
+        found = []
+        for result in self._results:
+            has_x, x = self._resolve(result, x_name)
+            has_y, y = self._resolve(result, y_name)
+            if has_x and has_y and not isinstance(x, bool) and isinstance(x, (int, float)) and not isinstance(y, bool) and isinstance(y, (int, float)):
+                found.append((x, y))
+        return found
+
+    def summary(self, name):
+        statistics = Statistics()
+        for value in self.series(name):
+            if not isinstance(value, bool) and isinstance(value, (int, float)):
+                statistics.add(value)
+        return statistics.result()
+
+    def reset(self):
+        if self._active():
+            self.stop()
+        del self._results[:]
+        self._index = 0
+        self._state = 'idle'
+
+    def clear(self):
+        if self._active():
+            self.stop()
+        del self._trials[:]
+        del self._results[:]
+        self._index = 0
+        self._state = 'idle'
+
+    def _reset_results(self):
+        del self._results[:]
+        self._index = 0
 
 # Machine-readable vocabulary: unknown keys are rejected, not ignored.
 CATALOG = {
@@ -249,12 +697,15 @@ class Simulation(object):
         self.sample_every = 6
         self._ticks = 0
         self.on_sample = None
+        self._measurement_callback = None
+        self._measurement_fields = []
         self.vars = {}
         self.effect_handler = None
         self._event_generation = 0
         self._event_busy = False
         self._timer_next = {}
         self.seed=self.spec.get('seed')
+        self._experiment = None
         self.random=_random_factory(self.seed)
         self.random_sources=self.spec.get('randomSources',{})
         for name,source in self.random_sources.items():
@@ -280,6 +731,16 @@ class Simulation(object):
         if not p['min'] <= v <= p['max']:
             raise ValueError('Parameter out of range: '+name)
         return v
+
+    def bind_measurements(self, callback, fields):
+        self._measurement_fields = _validate_callback_fields(callback, fields)
+        self._measurement_callback = callback
+        return self
+
+    def unbind_measurements(self):
+        self._measurement_callback = None
+        self._measurement_fields = []
+        return self
 
     def resolve(self,value):
         if isinstance(value,basestring) and value.startswith('$parameters.'):
@@ -334,6 +795,8 @@ class Simulation(object):
         return apply
 
     def reset(self):
+        if self._experiment is not None and not getattr(self, '_experiment_reset', False):
+            self._experiment.stop()
         self._event_generation += 1
         if self.configuration is not None:
             for name,binding in self.parameter_bindings.items():
@@ -401,7 +864,11 @@ class Simulation(object):
             value = self._parameter(name,binding.get())
             self.parameters[name] = value
             binding.set(value)
-        self.reset()
+        simulation._experiment_reset = True
+        try:
+            simulation.reset()
+        finally:
+            simulation._experiment_reset = False
         return self
 
     def random_float(self, low=0.0, high=1.0):
@@ -580,6 +1047,59 @@ class Simulation(object):
             result[m['id']] = val
         return result
 
+    def configure_history(self, limit=None, every=None):
+        new_limit = self.history_limit
+        new_every = self.sample_every
+        if limit is not None:
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+                raise ValueError('limit must be a positive integer')
+            new_limit = limit
+        if every is not None:
+            if isinstance(every, bool) or not isinstance(every, int) or every <= 0:
+                raise ValueError('every must be a positive integer')
+            new_every = every
+        self.history_limit = new_limit
+        self.sample_every = new_every
+        if len(self.history) > new_limit:
+            del self.history[:-new_limit]
+        return self
+
+    def latest(self, name, default=None):
+        for row in reversed(self.history):
+            if name in row:
+                return row[name]
+        return default
+
+    def series(self, name, limit=None):
+        if limit is not None:
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+                raise ValueError('limit must be a nonnegative integer')
+            if limit == 0:
+                return []
+        values = [row[name] for row in self.history if name in row]
+        return values if limit is None else values[-limit:]
+
+    def points(self, x_name, y_name, limit=None):
+        if limit is not None:
+            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+                raise ValueError('limit must be a nonnegative integer')
+            if limit == 0:
+                return []
+        values = [(row[x_name], row[y_name]) for row in self.history
+                  if x_name in row and y_name in row]
+        return values if limit is None else values[-limit:]
+
+    def summary(self, name, limit=None):
+        statistics = Statistics()
+        for value in self.series(name, limit):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                continue
+            statistics.add(value)
+        return statistics.result()
+
+    def clear_history(self):
+        del self.history[:]
+
     def _sample(self):
         row = self.measure()
         self.history.append(row)
@@ -587,6 +1107,10 @@ class Simulation(object):
             self.history.pop(0)
         if self.on_sample is not None:
             self.on_sample(dict(row))
+        if self._measurement_callback is not None:
+            _transfer_numeric(self._measurement_callback, self._measurement_fields,
+                              lambda name: (name in row, row.get(name)))
+        self._initial_measurements_pending = False
 
     def _after_tick(self,world):
         if not self._event_busy:
@@ -620,6 +1144,52 @@ class Simulation(object):
             self._sample()
 
     def update(self,dt):
+        experiment = self._experiment
+        if experiment is not None and experiment._state == 'running':
+            if experiment._trial_active and self.world is not experiment._trial_world:
+                experiment.stop()
+                self.sync()
+                return
+            if not experiment._trial_active:
+                try:
+                    experiment._prepare_trial()
+                except Exception:
+                    experiment._abort()
+                    raise
+                if experiment._state != 'running':
+                    return
+            if not self.paused:
+                world = self.world
+                world = self.world
+                remaining = experiment._duration - (world.time - experiment._trial_start_time)
+                steps = max(1, int(math.ceil(max(0.0, remaining - 1e-12) / world.fixed_dt)))
+                allowed = max(0.0, steps * world.fixed_dt - world.accumulator)
+                step_dt = min(dt, allowed) if allowed > 0 else 0.0
+                generation = self._event_generation
+                trial_world = experiment._trial_world
+                try:
+                    if trial_world is not world:
+                        experiment._abort()
+                        return
+                    world.step(step_dt,self._after_tick)
+                    self.sync()
+                    if self.world is not world or self.world is not trial_world or self._event_generation != generation:
+                        experiment._abort()
+                        return
+                    if not experiment._trial_active:
+                        return
+                    elapsed = world.time - experiment._trial_start_time
+                    done = elapsed + 1e-10 >= experiment._duration
+                    if experiment._until is not None and experiment._until(self):
+                        done = True
+                    if done:
+                        experiment._finish_trial()
+                except Exception:
+                    experiment._abort()
+                    raise
+                return
+            self.sync()
+            return
         if not self.paused:
             self.world.step(dt,self._after_tick)
         self.sync()

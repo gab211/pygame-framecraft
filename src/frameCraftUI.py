@@ -292,6 +292,8 @@ _UI = {
     "items": {},     # name -> TextItem
     "order": []      # names in insertion order (used if z ties)
 }
+_UI_CHARTS = {}
+_UI_CHART_ORDER = []
 
 _UI_THEME = {}
 _UI_THEMES = {
@@ -521,6 +523,307 @@ def UI_RESET():
     # call from scene build to clear UI, or from frameCraft reset hook
     _UI["items"] = {}
     _UI["order"] = []
+    _UI_CHARTS.clear()
+    _UI_CHART_ORDER[:] = []
+
+
+_CHART_COLORS = ((55, 190, 245), (255, 165, 55), (65, 205, 135),
+                 (235, 90, 120), (165, 125, 245), (245, 215, 75))
+
+
+class LineChart(object):
+    """Screen-space dynamic line chart registered with the frameCraft UI."""
+    def __init__(self, name, rect, title="", unit="", limit=200,
+                 minimum=None, maximum=None, style=None, z=0):
+        if not isinstance(name, str) or not name:
+            raise ValueError("name must be a non-empty string")
+        rect = _dashboard_rect(rect)
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            raise ValueError("limit must be a positive integer")
+        minimum = self._bound(minimum, "minimum")
+        maximum = self._bound(maximum, "maximum")
+        if minimum is not None and maximum is not None and minimum >= maximum:
+            raise ValueError("minimum must be less than maximum")
+        if style is not None and not isinstance(style, dict):
+            raise ValueError("style must be a dictionary")
+        self.name = name
+        self.rect = rect
+        self.title = title
+        self.unit = unit
+        self.limit = limit
+        self.minimum = minimum
+        self.maximum = maximum
+        self.style = dict(style or {})
+        self.z = z
+        self.visible = True
+        self._series = {}
+        self._series_order = []
+        self._colors = {}
+        if name in _UI_CHARTS:
+            _UI_CHART_ORDER.remove(name)
+        _UI_CHARTS[name] = self
+        _UI_CHART_ORDER.append(name)
+
+    @staticmethod
+    def _bound(value, name):
+        if value is None:
+            return None
+        try:
+            value = float(value)
+        except Exception:
+            raise ValueError("%s must be numeric" % name)
+        if value != value or value == float("inf") or value == -float("inf"):
+            raise ValueError("%s must be finite" % name)
+        return value
+
+    @staticmethod
+    def _number(value, name):
+        try:
+            number = float(value)
+        except Exception:
+            raise ValueError("%s must be numeric" % name)
+        if number != number or number == float("inf") or number == -float("inf"):
+            raise ValueError("%s must be finite" % name)
+        return number
+
+    def _ensure_series(self, series):
+        if series not in self._series:
+            self._series[series] = []
+            self._series_order.append(series)
+
+    def add(self, x, y, series="value"):
+        point = (self._number(x, "x"), self._number(y, "y"))
+        self._ensure_series(series)
+        points = self._series[series]
+        points.append(point)
+        if len(points) > self.limit:
+            del points[0]
+        return self
+
+    def set_points(self, points, series="value"):
+        try:
+            incoming = list(points)
+        except Exception:
+            raise ValueError("points must be an iterable of pairs")
+        validated = []
+        for point in incoming:
+            if not _is_list(point) or len(point) != 2:
+                raise ValueError("each point must contain x and y")
+            validated.append((self._number(point[0], "x"),
+                              self._number(point[1], "y")))
+        self._ensure_series(series)
+        self._series[series] = validated[-self.limit:]
+        return self
+
+    def set_color(self, series, color):
+        if not _is_list(color) or len(color) < 3:
+            raise ValueError("color must be an RGB sequence")
+        values = []
+        for channel in color[:3]:
+            if isinstance(channel, bool) or not isinstance(channel, int) or channel < 0 or channel > 255:
+                raise ValueError("RGB channels must be integers from 0 to 255")
+            values.append(channel)
+        self._colors[series] = tuple(values)
+        return self
+
+    def get_points(self, series="value"):
+        return list(self._series.get(series, []))
+
+    def set_rect(self, rect):
+        self.rect = _dashboard_rect(rect)
+        return self
+
+    def clear(self, series=None):
+        if series is None:
+            for key in self._series:
+                self._series[key] = []
+        elif series in self._series:
+            self._series[series] = []
+        return self
+
+    def show(self, visible=True):
+        self.visible = bool(visible)
+        return self
+
+    def remove(self):
+        if _UI_CHARTS.get(self.name) is self:
+            del _UI_CHARTS[self.name]
+            if self.name in _UI_CHART_ORDER:
+                _UI_CHART_ORDER.remove(self.name)
+
+    def _draw(self, screen):
+        if pygame is None or not self.visible:
+            return
+        x, y, width, height = self.rect
+        if width <= 0 or height <= 0:
+            return
+        style = {"line_width": 2, "font_size": 12, "title_size": 16,
+                 "padding": 10, "grid": True, "legend": True}
+        style.update(_UI_THEME)
+        style.update(self.style)
+        dark = str(_UI_THEME.get("theme", _UI_THEME.get("mode", "dark"))).lower() != "light"
+        defaults = ({"bg": (22, 30, 46), "border": (60, 75, 95),
+                     "grid_color": (45, 58, 77), "text_color": (225, 235, 245),
+                     "axis_color": (155, 175, 195), "zero_color": (115, 140, 165)} if dark else
+                    {"bg": (248, 250, 253), "border": (180, 195, 210),
+                     "grid_color": (215, 225, 235), "text_color": (30, 45, 65),
+                     "axis_color": (85, 105, 125), "zero_color": (110, 130, 150)})
+        for key in defaults:
+            if key not in self.style:
+                style[key] = _UI_THEME.get(key, defaults[key])
+        draw = pygame.draw
+        bounds = pygame.Rect(x, y, width, height)
+        try:
+            draw.rect(screen, _col(style.get("bg")), bounds, 0)
+            if width > 1 and height > 1:
+                draw.rect(screen, _col(style.get("border")), bounds, 1)
+        except Exception:
+            return
+        compact = width < 160 or height < 100
+        if compact:
+            plot_x, plot_y = x + 2, y + 2
+            plot_w, plot_h = max(0, width - 4), max(0, height - 4)
+        else:
+            title = self.title
+            if self.unit:
+                title = (str(title) + " [" + str(self.unit) + "]") if title else str(self.unit)
+            top = 30 if title else 10
+            legend_names = [n for n in self._series_order if self._series.get(n)]
+            legend_h = 22 if len(legend_names) >= 2 and style.get("legend", True) else 0
+            left = 8 if width < 240 else 48
+            plot_x, plot_y = x + left, y + top
+            plot_w = max(0, width - left - 12)
+            plot_h = max(0, height - top - 24 - legend_h)
+            if title:
+                self._chart_text(screen, title, x + 8, y + 5, style, True)
+            if plot_w <= 0 or plot_h <= 0:
+                return
+        all_points = []
+        for series in self._series_order:
+            all_points.extend(self._series.get(series, []))
+        if all_points:
+            xmin = min(p[0] for p in all_points); xmax = max(p[0] for p in all_points)
+            data_min = min(p[1] for p in all_points); data_max = max(p[1] for p in all_points)
+            if xmin == xmax:
+                xmin, xmax = xmin - 0.5, xmax + 0.5
+            if data_min == data_max:
+                gap = max(1.0, abs(data_min) * 0.05)
+            else:
+                gap = (data_max - data_min) * 0.05
+            auto_min, auto_max = data_min - gap, data_max + gap
+        else:
+            xmin, xmax, auto_min, auto_max = 0.0, 1.0, 0.0, 1.0
+        ymin = self.minimum if self.minimum is not None else auto_min
+        ymax = self.maximum if self.maximum is not None else auto_max
+        if ymin >= ymax:
+            if self.minimum is not None and self.maximum is None:
+                ymax = ymin + 1.0
+            elif self.maximum is not None and self.minimum is None:
+                ymin = ymax - 1.0
+            else:
+                ymin, ymax = 0.0, 1.0
+        if style.get("grid", True) and not compact:
+            for i in range(5):
+                gx = plot_x + int(plot_w * i / 4.0)
+                gy = plot_y + int(plot_h * i / 4.0)
+                draw.line(screen, _col(style.get("grid_color")), (gx, plot_y), (gx, plot_y + plot_h), 1)
+                draw.line(screen, _col(style.get("grid_color")), (plot_x, gy), (plot_x + plot_w, gy), 1)
+                if width >= 240:
+                    self._chart_text(screen, self._chart_number(xmin + (xmax - xmin) * i / 4.0), gx, plot_y + plot_h + 2, style, False, "center")
+                    self._chart_text(screen, self._chart_number(ymax - (ymax - ymin) * i / 4.0), plot_x - 4, gy, style, False, "right")
+        if ymin <= 0.0 <= ymax:
+            zy = plot_y + int(plot_h - (0.0 - ymin) / (ymax - ymin) * plot_h)
+            draw.line(screen, _col(style.get("zero_color")), (plot_x, zy), (plot_x + plot_w, zy), 1)
+        line_width = max(1, _safe_int(style.get("line_width", 2), 2))
+        for index, series in enumerate(self._series_order):
+            points = self._series.get(series, [])
+            if not points:
+                continue
+            color = self._colors.get(series, _CHART_COLORS[index % len(_CHART_COLORS)])
+            mapped = [(plot_x + (p[0] - xmin) / (xmax - xmin) * plot_w,
+                       plot_y + plot_h - (p[1] - ymin) / (ymax - ymin) * plot_h) for p in points]
+            visible_count = 0
+            last_visible = None
+            for j in range(len(mapped)):
+                if 0 <= mapped[j][0] <= plot_w + plot_x and plot_y <= mapped[j][1] <= plot_y + plot_h:
+                    visible_count += 1
+                    last_visible = mapped[j]
+                if j:
+                    clipped = _chart_clip_line(mapped[j-1], mapped[j], plot_x, plot_y, plot_x + plot_w, plot_y + plot_h)
+                    if clipped is not None:
+                        draw.line(screen, color, (int(clipped[0][0] + 0.5), int(clipped[0][1] + 0.5)),
+                                  (int(clipped[1][0] + 0.5), int(clipped[1][1] + 0.5)), line_width)
+                        last_visible = clipped[1]
+            if len(points) == 1 and visible_count:
+                draw.circle(screen, color, (int(mapped[0][0] + 0.5), int(mapped[0][1] + 0.5)), 2)
+            if last_visible is not None:
+                draw.circle(screen, color, (int(last_visible[0] + 0.5), int(last_visible[1] + 0.5)), 3)
+        if not compact and len([n for n in self._series_order if self._series.get(n)]) >= 2 and style.get("legend", True):
+            lx = plot_x
+            ly = plot_y + plot_h + 5
+            right = x + width - 12
+            for index, series in enumerate(self._series_order):
+                if not self._series.get(series):
+                    continue
+                color = self._colors.get(series, _CHART_COLORS[index % len(_CHART_COLORS)])
+                text = str(series)
+                font = self._chart_font(style, False)
+                try:
+                    tw = font.size(text)[0]
+                except Exception:
+                    tw = len(text) * 7
+                if lx + 16 + tw > right:
+                    break
+                draw.line(screen, color, (lx, ly + 7), (lx + 12, ly + 7), line_width)
+                self._chart_text(screen, text, lx + 16, ly, style, False)
+                lx += 24 + tw
+
+    @staticmethod
+    def _chart_number(value):
+        value = float(value)
+        if value != 0 and (abs(value) >= 1000000 or abs(value) < 0.01):
+            return "%.1e" % value
+        return ("%.2f" % value).rstrip("0").rstrip(".")
+
+    @staticmethod
+    def _chart_font(style, title):
+        size = _safe_int(style.get("title_size" if title else "font_size", 16 if title else 12), 12)
+        try:
+            return pygame.font.Font(style.get("font"), max(1, size))
+        except Exception:
+            return pygame.font.Font(None, max(1, size))
+
+    @classmethod
+    def _chart_text(cls, screen, text, x, y, style, title=False, anchor="left"):
+        try:
+            font = cls._chart_font(style, title)
+            surface = font.render(str(text), 1, _col(style.get("text_color" if title else "axis_color")))
+            w, h = surface.get_size()
+            px = x - w // 2 if anchor == "center" else (x - w if anchor == "right" else x)
+            screen.blit(surface, (px, y - h // 2 if not title else y))
+        except Exception:
+            pass
+
+
+def _chart_clip_line(first, second, left, top, right, bottom):
+    """Clip a segment geometrically to a plot rectangle (Liang-Barsky)."""
+    x0, y0 = first; x1, y1 = second
+    dx, dy = x1 - x0, y1 - y0
+    low, high = 0.0, 1.0
+    for p, q in ((-dx, x0 - left), (dx, right - x0),
+                 (-dy, y0 - top), (dy, bottom - y0)):
+        if p == 0:
+            if q < 0:
+                return None
+        else:
+            ratio = q / p
+            if p < 0:
+                if ratio > high: return None
+                low = max(low, ratio)
+            else:
+                if ratio < low: return None
+                high = min(high, ratio)
+    return ((x0 + low * dx, y0 + low * dy), (x0 + high * dx, y0 + high * dy))
 
 def UI_TEXT(name, x, y, text="", anchor="topleft", z=0, space="screen", entity=None,
             bind=None, fmt=None,
@@ -821,7 +1124,8 @@ def UI_DRAW(screen, ctx, dt=None):
         return
     try:
         items = _UI["items"]
-        if not items:
+        charts = _UI_CHARTS
+        if not items and not charts:
             return
     except Exception:
         return
@@ -837,9 +1141,23 @@ def UI_DRAW(screen, ctx, dt=None):
         names.sort(key=_k)
     except Exception:
         pass
-
-    for name in names:
+    entries = []
+    for index, name in enumerate(_UI_CHART_ORDER):
+        chart = charts.get(name)
+        if chart is not None:
+            entries.append((_safe_int(chart.z, 0), 0, index, chart))
+    for index, name in enumerate(names):
         it = items.get(name)
+        if it is not None:
+            entries.append((_safe_int(getattr(it, "z", 0), 0), 1,
+                            order.index(name) if name in order else index, it))
+    entries.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+
+    for entry in entries:
+        it = entry[3]
+        if entry[1] == 0:
+            it._draw(screen)
+            continue
         if it is None or not it.visible:
             continue
 

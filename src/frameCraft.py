@@ -235,6 +235,8 @@ class FrameCraftContext(object):
         self._tilemap_order = []
         self.vbuttons = []  # VirtualButton
         self.fn = {}        # name->callable
+        self.trails = {}
+        self.trail_order = []
 
         # input bindings
         self.bindings = {}      # action -> [keynames]
@@ -513,6 +515,8 @@ def _fc_reset_runtime(ctx):
     ctx._tilemap_order = []
     ctx.vbuttons = []
     ctx.fn = {}
+    ctx.trails = {}
+    ctx.trail_order = []
 
     ctx.bindings = {}
     ctx._keys_down = set()
@@ -574,6 +578,7 @@ def FC_STEP(events, dt):
     _fc_update_scheduled(_CTX)
     _fc_run_rules()
     _fc_run_collisions()
+    _fc_update_tile_contacts(_CTX)
     _fc_camera_effects_update(_CTX)
     _fc_camera_follow_update(_CTX)
 
@@ -1873,6 +1878,12 @@ def _fc_render(screen):
                 except Exception:
                     pass
 
+    if _CTX.trails:
+        for name in list(_CTX.trail_order):
+            entry = _CTX.trails.get(name)
+            if entry is not None and entry["visible"]:
+                entry["trail"].draw(screen, _CTX)
+
     # zones (debug)
     if _CTX.debug:
         for z in _CTX.zones.values():
@@ -2253,6 +2264,31 @@ def SCREEN_TO_WORLD(x, y):
 
 def REGISTER(name, fn):
     _CTX.fn[name] = fn
+
+
+def TRAIL(name, trail):
+    if gfx is None or not isinstance(trail, gfx.Trail):
+        raise ValueError("trail must be a frameCraftGFX.Trail")
+    if name not in _CTX.trails:
+        _CTX.trail_order.append(name)
+    _CTX.trails[name] = {"trail": trail, "visible": True}
+    return trail
+
+
+def TRAIL_REMOVE(name):
+    if name not in _CTX.trails:
+        return False
+    del _CTX.trails[name]
+    _CTX.trail_order.remove(name)
+    return True
+
+
+def TRAIL_SHOW(name, visible=True):
+    entry = _CTX.trails.get(name)
+    if entry is None:
+        return False
+    entry["visible"] = bool(visible)
+    return True
 
 def BIND(action, keys):
     if not _is_list(keys):
@@ -3595,6 +3631,161 @@ def TILE_KIND(name, x, y):
     if board is None or not board.in_bounds(x, y):
         return None
     return _tile_definition(board, board.cells[y][x])["kind"]
+
+
+def _fc_register_tile_handler(name, board, symbol, handler, event):
+    if not isinstance(symbol, basestring) or len(symbol) != 1:
+        raise ValueError("symbol must be a one-character string")
+    if not callable(handler):
+        raise ValueError("handler must be callable")
+    registration = (name, board, symbol, handler, event)
+    if registration not in _CTX.tile_handlers:
+        _CTX.tile_handlers.append(registration)
+    return handler
+
+
+def ON_TILE(name, board, symbol, handler):
+    return _fc_register_tile_handler(name, board, symbol, handler, "enter")
+
+
+def ON_TILE_LEAVE(name, board, symbol, handler):
+    return _fc_register_tile_handler(name, board, symbol, handler, "leave")
+
+
+def _fc_tile_entity_valid(ctx, name, entity):
+    return (ctx.entities.get(name) is entity and entity.alive and
+            _fc_entity_enabled(entity))
+
+
+def _fc_update_tile_contacts(ctx):
+    if not ctx.tile_handlers:
+        return
+
+    scene = ctx.scene
+    handlers = list(ctx.tile_handlers)
+    registrations = {}
+    for registration in handlers:
+        name, board, symbol, handler, event = registration
+        key = (name, board)
+        registrations.setdefault(key, []).append(registration)
+
+    for key in list(ctx.tile_contacts.keys()):
+        if key[0] not in ctx.entities:
+            del ctx.tile_contacts[key]
+
+    for key, matching in registrations.items():
+        name, board_name = key
+        entity = ctx.entities.get(name)
+        if entity is None or not entity.alive or not _fc_entity_enabled(entity):
+            continue
+
+        contact = ctx.tile_contacts.get(key)
+        if contact is not None and contact["entity"] is not entity:
+            del ctx.tile_contacts[key]
+            contact = None
+
+        position = TILE_POSITION(name)
+        if position is None:
+            if contact is not None:
+                for reg in matching:
+                    if reg[4] == "leave" and reg[2] == contact["symbol"]:
+                        if not _fc_tile_entity_valid(ctx, name, entity):
+                            break
+                        reg[3](ctx, entity, contact["x"], contact["y"])
+                        if ctx.scene != scene:
+                            return
+                if ctx.tile_contacts.get(key) is contact:
+                    del ctx.tile_contacts[key]
+            continue
+
+        tile = _safe_int(ctx.tile, 32)
+        if tile <= 0:
+            continue
+        if entity.space == "px":
+            x = int(math.floor((float(entity.x) + float(entity.w) / 2.0) / tile))
+            y = int(math.floor((float(entity.y) + float(entity.h) / 2.0) / tile))
+        else:
+            x, y = position
+        board_obj = _tilemap_get(board_name)
+        if board_obj is None or not board_obj.in_bounds(x, y):
+            if contact is not None:
+                for reg in matching:
+                    if reg[4] == "leave" and reg[2] == contact["symbol"]:
+                        if not _fc_tile_entity_valid(ctx, name, entity):
+                            break
+                        reg[3](ctx, entity, contact["x"], contact["y"])
+                        if ctx.scene != scene:
+                            return
+                if ctx.tile_contacts.get(key) is contact:
+                    del ctx.tile_contacts[key]
+            continue
+
+        symbol = TILE_GET(board_name, x, y)
+        if contact is None:
+            contact = {"entity": entity, "x": x, "y": y, "symbol": symbol}
+            ctx.tile_contacts[key] = contact
+            for reg in matching:
+                if reg[4] == "enter" and reg[2] == symbol:
+                    if not _fc_tile_entity_valid(ctx, name, entity):
+                        break
+                    reg[3](ctx, entity, x, y)
+                    if ctx.scene != scene:
+                        return
+            continue
+
+        if contact["x"] != x or contact["y"] != y:
+            old_contact = contact
+            for reg in matching:
+                if reg[4] == "leave" and reg[2] == old_contact["symbol"]:
+                    if not _fc_tile_entity_valid(ctx, name, entity):
+                        break
+                    reg[3](ctx, entity, old_contact["x"], old_contact["y"])
+                    if ctx.scene != scene:
+                        return
+            if (not _fc_tile_entity_valid(ctx, name, entity) or
+                    ctx.tile_contacts.get(key) is not old_contact):
+                continue
+            new_contact = {"entity": entity, "x": x, "y": y,
+                           "symbol": symbol}
+            ctx.tile_contacts[key] = new_contact
+            for reg in matching:
+                if reg[4] == "enter" and reg[2] == symbol:
+                    if not _fc_tile_entity_valid(ctx, name, entity):
+                        break
+                    reg[3](ctx, entity, x, y)
+                    if ctx.scene != scene:
+                        return
+
+
+def COLLECT(board, x, y, replacement="."):
+    kind = TILE_KIND(board, x, y)
+    if kind not in ("coin", "key", "chest"):
+        return False
+    current = TILE_GET(board, x, y)
+    if current is None or current == replacement:
+        return False
+    return TILE_SET(board, x, y, replacement)
+
+
+def OPEN_DOOR(board, x, y):
+    if TILE_GET(board, x, y) != "D":
+        return False
+    return TILE_SET(board, x, y, "d")
+
+
+def CLOSE_DOOR(board, x, y):
+    if TILE_GET(board, x, y) != "d":
+        return False
+    return TILE_SET(board, x, y, "D")
+
+
+def TOGGLE_DOOR(board, x, y):
+    symbol = TILE_GET(board, x, y)
+    if symbol == "D":
+        return TILE_SET(board, x, y, "d")
+    if symbol == "d":
+        return TILE_SET(board, x, y, "D")
+    return False
 
 
 def TILE_TO_WORLD(x, y):

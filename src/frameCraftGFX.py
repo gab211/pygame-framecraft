@@ -37,6 +37,115 @@ def _col(c, default=(255,255,255)):
         return (_safe_int(c[0]), _safe_int(c[1]), _safe_int(c[2]))
     return default
 
+
+class Trail(object):
+    def __init__(self, limit=200, color=(65,200,255), width=2,
+                 style="line", spacing=0.0, tail_color=None):
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+            raise ValueError("limit must be a positive integer")
+        if not isinstance(width, (int, float)) or isinstance(width, bool) or width <= 0:
+            raise ValueError("width must be positive")
+        if style not in ("line", "dots"):
+            raise ValueError("style must be 'line' or 'dots'")
+        try:
+            spacing = float(spacing)
+        except Exception:
+            raise ValueError("spacing must be nonnegative")
+        if spacing < 0:
+            raise ValueError("spacing must be nonnegative")
+        self.limit = limit
+        self._color = self._validate_color(color)
+        self._tail_color = None if tail_color is None else self._validate_color(tail_color)
+        self.width = float(width)
+        self.style = style
+        self.spacing = spacing
+        self._points = []
+
+    @property
+    def color(self):
+        return self._color
+
+    @property
+    def tail_color(self):
+        return self._tail_color
+
+    def _validate_color(self, color):
+        if not _is_list(color) or len(color) != 3:
+            raise ValueError("color must be an RGB tuple")
+        try:
+            values = tuple(_safe_int(channel, None) for channel in color)
+        except Exception:
+            raise ValueError("color must contain integer RGB values")
+        if None in values or any(channel < 0 or channel > 255 for channel in values):
+            raise ValueError("color channels must be between 0 and 255")
+        return _col(values)
+
+    def add(self, x, y):
+        try:
+            point = (float(x), float(y))
+        except Exception:
+            raise ValueError("point coordinates must be numbers")
+        if self._points:
+            last_x, last_y = self._points[-1]
+            if point == (last_x, last_y):
+                return False
+            dx, dy = point[0] - last_x, point[1] - last_y
+            if self.spacing > 0.0 and dx*dx + dy*dy < self.spacing*self.spacing:
+                return False
+        self._points.append(point)
+        if len(self._points) > self.limit:
+            del self._points[0]
+        return True
+
+    def set_points(self, points):
+        if not _is_list(points):
+            raise ValueError("points must be a list or tuple")
+        self._points = []
+        for point in points:
+            if not _is_list(point) or len(point) != 2:
+                raise ValueError("each point must be a coordinate pair")
+            self.add(point[0], point[1])
+        return self
+
+    def get_points(self):
+        return list(self._points)
+
+    def clear(self):
+        del self._points[:]
+
+    def draw(self, screen, ctx=None):
+        if not self._points or pygame is None:
+            return
+        camera_enabled = bool(ctx is not None and getattr(ctx, "camera_enabled", False))
+        zoom = _safe_float(getattr(ctx, "camera_zoom", 1.0), 1.0) if camera_enabled else 1.0
+        points = []
+        for x, y in self._points:
+            if ctx is not None:
+                try:
+                    x, y = ctx._world_to_screen(x, y)
+                except Exception:
+                    pass
+            points.append((_safe_int(x), _safe_int(y)))
+        n = len(points)
+        def point_color(index):
+            if self._tail_color is None or n == 1:
+                return self._color
+            t = index / float(n - 1)
+            return tuple(int(self._tail_color[channel] +
+                             (self._color[channel] - self._tail_color[channel]) * t)
+                         for channel in range(3))
+        if self.style == "line":
+            if n < 2:
+                return
+            line_width = max(1, _safe_int(self.width * zoom))
+            for index in range(1, n):
+                pygame.draw.line(screen, point_color(index), points[index-1],
+                                 points[index], line_width)
+        else:
+            radius = max(1, _safe_int(self.width * zoom))
+            for index in range(n):
+                pygame.draw.circle(screen, point_color(index), points[index], radius, 0)
+
 def _sort_z(parts):
     # parts: list of dicts with optional 'z'
     try:

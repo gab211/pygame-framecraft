@@ -59,3 +59,67 @@ New: [Physics Playground](examples/physics_playground/README.md), [Collision Lab
 Regular Python with Pygame is the locally supported development path. Integration of the extended engine with CodeRoom has been manually confirmed; this does not establish compatibility of every desktop API or every example under Skulpt. Host-driven Core execution exposes `FC_BOOT`, `FC_STEP` and `FC_DRAW`. See [CodeRoom integration](docs/integration/coderoom.md).
 
 frameCraft is independent of and not affiliated with the Pygame project. See [CONTRIBUTING.md](CONTRIBUTING.md) and [LICENSE](LICENSE).
+
+
+## Development setup (Windows PowerShell)
+
+Requires [uv](https://docs.astral.sh/uv/). Open PowerShell in the repository root (`pygame-framecraft/`) and execute the entire block.
+
+```powershell
+if (Get-Command deactivate -ErrorAction SilentlyContinue) { deactivate }
+
+if (Test-Path .venv) {
+    Rename-Item .venv ".venv_backup_$(Get-Date -Format yyyyMMddHHmmss)"
+}
+
+uv venv --python 3.12 --seed .venv
+if ($LASTEXITCODE) { throw "venv creation failed" }
+
+uv pip install --python .\.venv\Scripts\python.exe -e . build pytest
+if ($LASTEXITCODE) { throw "Installation failed" }
+
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+.\.venv\Scripts\Activate.ps1
+
+python --version
+python -c "import pygame, frameCraft; print(frameCraft.__file__)"
+if ($LASTEXITCODE) { throw "Import failed" }
+
+Set-Location .\examples\pachinko
+python main.py
+```
+
+This creates a Python 3.12 environment, installs the development dependencies, verifies the installation and launches the Pachinko example. Existing `.venv` directories are backed up automatically.
+
+The editable installation ensures that changes to `src/` are immediately available without rebuilding.
+
+### Activate the environment
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### Run an example
+
+From the repository root with `.venv` activated:
+
+```powershell
+cd .\examples\casino_lab
+python main.py
+```
+
+### Build the package
+
+From the repository root:
+
+```powershell
+python -m build
+```
+
+### Run automated tests
+
+From the repository root:
+
+```powershell
+python -m pytest
+```
