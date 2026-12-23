@@ -62,3 +62,49 @@ def test_vbutton_text_shrinks_then_ellipsizes_inside_padding(monkeypatch):
     _, (width, height), (x, y) = blits[0]
     assert width <= 42 and height <= 12
     assert x >= 4 and y >= 4
+
+
+def test_vbutton_uses_layout_rect_and_does_not_duplicate_on_reset(monkeypatch):
+    fc, screen, calls = load_framecraft(monkeypatch)
+    import frameCraftUI as ui
+    rect = ui.Anchor(ui.Layout(200, 80, padding=10).remaining(), 60, 30, "bottomright")
+    button = fc.VBUTTON("go", "go", rect, label="Go")
+    assert (button.rect.x, button.rect.y, button.rect.w, button.rect.h) == rect
+    fc.VBUTTON("go", "go", rect, label="Go")
+    assert len(fc._CTX.vbuttons) == 2  # legacy registration remains append-based
+    fc._CTX.vbuttons = []
+    fc.VBUTTON("go", "go", rect, label="Go")
+    assert len(fc._CTX.vbuttons) == 1
+
+
+def test_vbutton_visibility_and_enabled_state_are_independent(monkeypatch):
+    fc, screen, calls = load_framecraft(monkeypatch)
+    fc.BIND("go", "space")
+    button = fc.VBUTTON("go-button", "go", (0, 0, 30, 30), visible=False)
+    fc._CTX._keys_down.add("space")
+    fc._fc_update_input([])
+    assert fc._CTX.down("go")  # hidden does not disable keyboard action
+
+    fc.VBUTTON_ENABLE("go-button", False)
+    fc._fc_update_input([])
+    assert not fc._CTX.down("go")
+    assert not button.visible
+
+    fc.VBUTTON_ENABLE("go-button", True)
+    fc._fc_update_input([])
+    assert fc._CTX.down("go")
+    fc.VBUTTON_SHOW("go-button", True)
+    assert button.visible and button.enabled
+
+
+def test_vbutton_disabled_action_is_suppressed_until_enabled(monkeypatch):
+    fc, screen, calls = load_framecraft(monkeypatch)
+    fc.BIND("go", "space")
+    button = fc.VBUTTON("go-button", "go", (0, 0, 30, 30))
+    button.enabled = False
+    fc._CTX._keys_down.add("space")
+    fc._fc_update_input([])
+    assert not fc._CTX.down("go")
+    button.enabled = True
+    fc._fc_update_input([])
+    assert fc._CTX.down("go")

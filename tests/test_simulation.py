@@ -22,6 +22,25 @@ def test_loads_valid_simspec_01():
     assert sim.Simulation(make_spec()).world.by_name["ball"].y == pytest.approx(1)
 
 
+def test_parameter_binding_reads_and_updates_attribute_and_dictionary():
+    class Settings(object):
+        value = 1.25
+
+    settings = Settings()
+    binding = sim.ParameterBinding(settings, 'value', 0, 3, step=0.25, precision=2)
+    assert binding.get() == pytest.approx(1.25)
+    assert binding.change(2) == pytest.approx(1.75)
+    assert settings.value == pytest.approx(1.75)
+
+    values = {'value': 0.5}
+    binding = sim.ParameterBinding(values, 'value', 0, 1, step=0.1, precision=1,
+                                   unit='s')
+    assert binding.set(0.8) == pytest.approx(0.8)
+    assert values['value'] == pytest.approx(0.8)
+    with pytest.raises(ValueError):
+        binding.set(1.1)
+
+
 def test_rejects_invalid_simspec_version():
     with pytest.raises(ValueError, match="Expected SimSpec"):
         sim.Simulation(make_spec(schemaVersion="9.9"))

@@ -149,6 +149,81 @@ def _color(value):
     return tuple(result)
 
 
+class ParameterBinding(object):
+    """Read and update a bounded numeric object attribute or dictionary value."""
+    def __init__(self, target, key, minimum, maximum, step=1, precision=None,
+                 unit=''):
+        if isinstance(target, dict):
+            if key not in target:
+                raise ValueError('Unknown parameter key: '+str(key))
+        elif not hasattr(target, key):
+            raise ValueError('Unknown parameter attribute: '+str(key))
+        self.target = target
+        self.key = key
+        self.minimum = ph.number(minimum, 'minimum')
+        self.maximum = ph.number(maximum, 'maximum')
+        if self.minimum > self.maximum:
+            raise ValueError('Parameter minimum must not exceed maximum')
+        self.step = ph.positive(step, 'step')
+        if precision is not None:
+            if isinstance(precision, bool) or not isinstance(precision, int) or precision < 0:
+                raise ValueError('precision must be a nonnegative integer')
+        self.precision = precision
+        self.unit = unit
+        self.get()
+
+    def get(self):
+        if isinstance(self.target, dict):
+            value = self.target[self.key]
+        else:
+            value = getattr(self.target, self.key)
+        return ph.number(value, str(self.key))
+
+    def set(self, value):
+        value = ph.number(value, str(self.key))
+        if value < self.minimum or value > self.maximum:
+            raise ValueError('Parameter out of range: '+str(self.key))
+        if self.precision is not None:
+            value = round(value, self.precision)
+        if isinstance(self.target, dict):
+            self.target[self.key] = value
+        else:
+            setattr(self.target, self.key, value)
+        return value
+
+    def change(self, steps=1):
+        steps = ph.number(steps, 'steps')
+        return self.set(self.get() + steps * self.step)
+
+    def bind_actions(self, increase_action, decrease_action):
+        """Connect frameCraft actions to this parameter; call update_actions once per frame."""
+        self._increase_action = increase_action
+        self._decrease_action = decrease_action
+        return self
+
+    def update_actions(self, context=None):
+        """Apply newly pressed actions and report whether the value changed."""
+        if not hasattr(self, '_increase_action') or not hasattr(self, '_decrease_action'):
+            raise ValueError('Parameter actions have not been bound')
+        if context is None:
+            import frameCraft as context
+            context = context._CTX
+        if getattr(self, 'locked', False):
+            return False
+        increase = context.pressed(self._increase_action)
+        decrease = context.pressed(self._decrease_action)
+        if increase == decrease:
+            return False
+        old_value = self.get()
+        new_value = min(self.maximum, old_value + self.step) if increase else max(self.minimum, old_value - self.step)
+        if self.precision is not None:
+            new_value = round(new_value, self.precision)
+        if new_value == old_value:
+            return False
+        self.set(new_value)
+        return True
+
+
 class Simulation(object):
     def __init__(self, spec):
         self.spec = _copy(spec)
@@ -157,6 +232,8 @@ class Simulation(object):
             raise ValueError('Expected SimSpec '+SCHEMA_VERSION)
         self.parameter_defs = self.spec.get('parameters',{})
         self.parameters = {}
+        self.parameter_bindings = {}
+        self.configuration = None
         for name,p in self.parameter_defs.items():
             _id(name)
             _check(p,'parameter')
@@ -258,6 +335,9 @@ class Simulation(object):
 
     def reset(self):
         self._event_generation += 1
+        if self.configuration is not None:
+            for name,binding in self.parameter_bindings.items():
+                self.parameters[name] = self._parameter(name,binding.get())
         self.random=_random_factory(self.seed)
         for statistic in self.statistics.values(): statistic.reset()
         self._timer_next = {}
@@ -289,7 +369,40 @@ class Simulation(object):
 
     def set_parameter(self,name,value):
         """Parameters are staged; reset or launch applies model bindings."""
-        self.parameters[name] = self._parameter(name,value)
+        value = self._parameter(name,value)
+        self.parameters[name] = value
+        if self.configuration is not None:
+            self.parameter_bindings[name].set(value)
+
+    def bind_configuration(self, configuration):
+        """Bind named SimSpec parameters to a DataLab-style configuration mapping.
+
+        Configuration entries are bounded ParameterBinding instances. The mapping is
+        authoritative on reset; parameter values are then applied by the normal reset
+        rebuild, which also refreshes body references.
+        """
+        if not isinstance(configuration, dict):
+            raise ValueError('Configuration must be a mapping')
+        if len(self.bindings):
+            raise ValueError('Configuration must be bound before installation')
+        bindings = {}
+        for name,definition in self.parameter_defs.items():
+            if name not in configuration:
+                raise ValueError('Missing configured parameter: '+name)
+            binding = configuration[name]
+            if not isinstance(binding, ParameterBinding):
+                raise ValueError('Configured parameter must use ParameterBinding: '+name)
+            if binding.minimum != ph.number(definition['min']) or binding.maximum != ph.number(definition['max']):
+                raise ValueError('Configured parameter bounds do not match SimSpec: '+name)
+            bindings[name] = binding
+        self.configuration = configuration
+        self.parameter_bindings = bindings
+        for name,binding in bindings.items():
+            value = self._parameter(name,binding.get())
+            self.parameters[name] = value
+            binding.set(value)
+        self.reset()
+        return self
 
     def random_float(self, low=0.0, high=1.0):
         return low+(high-low)*self.random.random()
