@@ -226,6 +226,74 @@ def reset_effects():
     global _LAST_UPDATE
     _PARTICLES[:]=[]; _EMITTERS[:]=[]; _LAST_UPDATE=None
 
+
+def _draw_flash(screen, color):
+    if pygame is None:
+        return
+    width, height = screen.get_size()
+    pygame.draw.rect(screen, color, pygame.Rect(0, 0, width, height), 0)
+
+
+def _draw_transition(screen, effect, progress, color):
+    if pygame is None:
+        return
+    w, h = screen.get_size()
+    p = max(0.0, min(1.0, float(progress)))
+    if p <= 0.0:
+        return
+    if p >= 1.0:
+        pygame.draw.rect(screen, color, pygame.Rect(0, 0, w, h), 0)
+        return
+    if effect == "wipe_left":
+        pygame.draw.rect(screen, color, pygame.Rect(w-int(math.ceil(w*p)), 0, int(math.ceil(w*p)), h), 0)
+    elif effect == "wipe_right":
+        pygame.draw.rect(screen, color, pygame.Rect(0, 0, int(math.ceil(w*p)), h), 0)
+    elif effect == "wipe_up":
+        pygame.draw.rect(screen, color, pygame.Rect(0, h-int(math.ceil(h*p)), w, int(math.ceil(h*p))), 0)
+    elif effect == "wipe_down":
+        pygame.draw.rect(screen, color, pygame.Rect(0, 0, w, int(math.ceil(h*p))), 0)
+    elif effect == "curtain":
+        width = int(math.ceil(w*0.5*p))
+        pygame.draw.rect(screen, color, pygame.Rect(0, 0, width, h), 0)
+        pygame.draw.rect(screen, color, pygame.Rect(w-width, 0, width, h), 0)
+    elif effect == "shutter":
+        height = int(math.ceil(h*0.5*p))
+        pygame.draw.rect(screen, color, pygame.Rect(0, 0, w, height), 0)
+        pygame.draw.rect(screen, color, pygame.Rect(0, h-height, w, height), 0)
+    elif effect == "blinds":
+        for i in range(12):
+            y1, y2 = int(i*h/12.0), int((i+1)*h/12.0)
+            covered = int(math.ceil((y2-y1)*p))
+            pygame.draw.rect(screen, color, pygame.Rect(0, y1, w, covered), 0)
+    elif effect == "mosaic":
+        for row in range(8):
+            y1, y2 = int(row*h/8.0), int((row+1)*h/8.0)
+            for column in range(12):
+                x1, x2 = int(column*w/12.0), int((column+1)*w/12.0)
+                delay = 0.35 * (float(column+row) / 18.0)
+                local_p = max(0.0, min(1.0, (p-delay)/0.65))
+                if local_p <= 0.0:
+                    continue
+                if local_p >= 1.0:
+                    left, top, right, bottom = x1, y1, x2, y2
+                else:
+                    cx, cy = (x1+x2)/2.0, (y1+y2)/2.0
+                    half_w, half_h = (x2-x1)*local_p/2.0, (y2-y1)*local_p/2.0
+                    left, top = int(math.floor(cx-half_w)), int(math.floor(cy-half_h))
+                    right, bottom = int(math.ceil(cx+half_w)), int(math.ceil(cy+half_h))
+                pygame.draw.rect(screen, color, pygame.Rect(left, top, right-left, bottom-top), 0)
+    elif effect == "iris":
+        cx, cy = w/2.0, h/2.0
+        outer = math.sqrt(cx*cx + cy*cy)*1.1 + 2.0
+        radius = math.sqrt(cx*cx + cy*cy)*(1.0-p)
+        for i in range(48):
+            a1, a2 = 2.0*math.pi*i/48.0, 2.0*math.pi*(i+1)/48.0
+            points = [(int(round(cx+radius*math.cos(a1))), int(round(cy+radius*math.sin(a1)))),
+                      (int(round(cx+outer*math.cos(a1))), int(round(cy+outer*math.sin(a1)))),
+                      (int(round(cx+outer*math.cos(a2))), int(round(cy+outer*math.sin(a2)))),
+                      (int(round(cx+radius*math.cos(a2))), int(round(cy+radius*math.sin(a2))))]
+            pygame.draw.polygon(screen, color, points, 0)
+
 def draw_effects(screen, ctx=None):
     if pygame is None: return
     for p in _PARTICLES:

@@ -6,6 +6,32 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
+### Added
+
+- Responsive UI layouts and viewports, style states, themes, and screen-space dashboard components and charts.
+- Parameter bindings and configuration synchronization for interactive simulations.
+- Procedural graphics, backgrounds, particles and trails, plus camera, coordinate transformation and animation support.
+- Scheduling, timed sequences, scene management and screen transitions.
+- Tilemaps, tilesets, tile collision and platformer support, navigation and pathfinding, and entity movement behaviors and lifecycle handling.
+- Measurement history, telemetry, charts, automated experiments and parameter sweeps.
+- Procedural audio, sound presets and sound sequences, with host-dependent audio capabilities treated as optional.
+- Expanded API documentation and AI generation guidelines for the implemented engine features and compatibility boundaries.
+
+### Changed
+
+- Extended frameCraft from the 1.1.0 physics and simulation release into a broader interactive game and STEM simulation framework.
+
+### Fixed
+
+- Corrected virtual-button rendering for the affected rendering cases.
+- Corrected simulation sweep validation and parameter handling.
+
+### Compatibility
+
+- No blanket browser or Skulpt compatibility is claimed for the new features; support depends on the host and has not been practically confirmed for every feature.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added

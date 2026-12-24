@@ -9,7 +9,7 @@ spec = {
     "schemaVersion": "0.1",
     "title": "Drop",
     "objects": [{"id": "ball", "type": "circle", "position": [0, 3], "radius": 0.25}],
-    "measurements": [{"id": "height", "source": "ball.y"}]
+    "measurements": [{"id": "height", "source": "ball.y", "unit": "m"}]
 }
 assert sim.validate(spec)
 ```
@@ -43,7 +43,7 @@ spec = {
         "sample": [{"type": "sampleRandom", "source": "choice", "variable": "sample"}]
     },
     "controls": [{"label": "Pause", "action": "pause", "keys": ["space"]}],
-    "measurements": [{"id": "x", "source": "cart.x"}]
+    "measurements": [{"id": "x", "source": "cart.x", "unit": "m"}]
 }
 assert sim.validate(spec)
 ```

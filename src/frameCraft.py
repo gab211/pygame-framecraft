@@ -191,6 +191,9 @@ class FrameCraftContext(object):
         self.background_size = None
         self.debug = False
         self.asset_resolver = None
+        self.audio_volume = 0.7
+        self.audio_muted = False
+        self.sound_sequences = {}
 
         # camera
         self.camera_enabled = False
@@ -219,6 +222,12 @@ class FrameCraftContext(object):
         self.time = 0.0
         self.dt = 0.016
         self.running = True
+        self.paused = False
+        self.pause_rules = []
+        self.globals = {}
+        self.scene_generation = 0
+        self.transition = None
+        self.flash = None
 
         # world
         self.entities = {}  # name -> Entity
@@ -229,6 +238,8 @@ class FrameCraftContext(object):
         self.rules = []     # fn(ctx)
         self.collisions = []# (tagA, tagB, handler)
         self.timers = []    # TimerEvent
+        self.tile_handlers = []
+        self.tile_contacts = {}
         self.scheduled = {}
         self.schedule_next_id = 1
         self.boards = {}    # name -> GridBoard
@@ -489,27 +500,43 @@ _CTX = FrameCraftContext()
 _SCENES = {}          # scene_name -> build_fn
 _ACTIVE_SCENE = None  # name currently built
 
+# Native audio state is deliberately private and bounded.
+_FC_NATIVE_AUDIO_FAILED = False
+_FC_NATIVE_AUDIO_FORMAT = None
+_FC_NATIVE_AUDIO_CACHE = {}
+_FC_NATIVE_AUDIO_CACHE_ORDER = []
+_FC_NATIVE_AUDIO_CACHE_BYTES = 0
+_FC_NATIVE_AUDIO_VOICES = {}
+_FC_NATIVE_AUDIO_NEXT_HANDLE = 1
+
 
 def _fc_reset_runtime(ctx):
     # Keep config; reset runtime containers
+    STOP_ALL_SOUNDS()
     if gfx is not None and hasattr(gfx, "reset_effects"):
         gfx.reset_effects()
     _fc_camera_reset(ctx)
+    ctx.transition = None
+    ctx.flash = None
     ctx.background_spec = None
     ctx.background_layers = None
     ctx.background_size = None
     ctx.time = 0.0
     ctx.dt = 0.016
     ctx.running = True
+    ctx.paused = False
+    ctx.pause_rules = []
+    ctx.rules = []
 
     ctx.entities = {}
     ctx.animations.clear()
     ctx.frame_animations.clear()
     ctx.tags = {}
     ctx.zones = {}
-    ctx.rules = []
     ctx.collisions = []
     ctx.timers = []
+    ctx.tile_handlers = []
+    ctx.tile_contacts = {}
     ctx.scheduled.clear()
     ctx.boards = {}
     ctx._tilemap_order = []
@@ -531,11 +558,13 @@ def _fc_reset_runtime(ctx):
         except Exception: pass
 
 
-def _fc_build(scene_name):
+def _fc_build(scene_name, preserve_transition=False):
     global _ACTIVE_SCENE
     build = _SCENES.get(scene_name)
     if not build:
-        raise Exception("frameCraft: scene not found: %s" % scene_name)
+        raise ValueError("frameCraft: scene not found: %s" % scene_name)
+    transition = _CTX.transition if preserve_transition else None
+    _CTX.scene_generation += 1
     _fc_reset_runtime(_CTX)
     _CTX.scene = scene_name
     _ACTIVE_SCENE = scene_name
@@ -543,6 +572,8 @@ def _fc_build(scene_name):
     # NOTE: SCENE sets _CTX.vars template; we clone it here
     _CTX.vars = dict(_CTX.vars)
     build(_CTX)
+    if preserve_transition and transition is not None and _CTX.running:
+        _CTX.transition = transition
 
 
 # ============================================================
@@ -555,7 +586,67 @@ def FC_BOOT(scene_name=None):
         raise Exception("frameCraft: pygame not available")
     if scene_name is None:
         scene_name = _CTX.scene
+    _CTX.globals.clear()
     _fc_build(scene_name)
+
+
+def _fc_update_transition(ctx, dt):
+    transition = ctx.transition
+    if transition is None:
+        return
+    transition["elapsed"] += max(0.0, float(dt))
+    if not transition["switched"] and transition["elapsed"] >= transition["duration"] * 0.5:
+        transition["switched"] = True
+        generation = ctx.scene_generation
+        _fc_build(transition["target"], preserve_transition=True)
+        if not ctx.running or (ctx.scene_generation != generation + 1 and
+                               ctx.transition is not transition):
+            return
+    if transition["elapsed"] >= transition["duration"] and ctx.transition is transition:
+        ctx.transition = None
+
+
+def TRANSITION(name, effect="curtain", duration=0.8, color=(0,0,0)):
+    effects = ("wipe_left", "wipe_right", "wipe_up", "wipe_down", "curtain",
+               "shutter", "blinds", "mosaic", "iris")
+    if effect not in effects:
+        raise ValueError("unknown transition effect: %s" % effect)
+    if name not in _SCENES or not _SCENES.get(name):
+        raise ValueError("frameCraft: scene not found: %s" % name)
+    try:
+        duration = float(duration)
+    except Exception:
+        raise ValueError("duration must be finite and nonnegative")
+    if duration < 0.0 or math.isnan(duration) or math.isinf(duration):
+        raise ValueError("duration must be finite and nonnegative")
+    if _CTX.transition is not None:
+        return False
+    validated_color = gfx.Trail(1, color=color).color if gfx is not None else color
+    if duration == 0.0:
+        GOTO(name)
+        return True
+    _CTX.transition = {"target": name, "effect": effect,
+                       "duration": duration, "elapsed": 0.0,
+                       "color": validated_color, "switched": False}
+    return True
+
+
+def IS_TRANSITIONING():
+    return _CTX.transition is not None
+
+
+def FLASH(color=(255,255,255), duration=0.08):
+    try:
+        duration = float(duration)
+    except Exception:
+        raise ValueError("duration must be finite and nonnegative")
+    if duration < 0.0 or math.isnan(duration) or math.isinf(duration):
+        raise ValueError("duration must be finite and nonnegative")
+    if duration == 0.0:
+        _CTX.flash = None
+        return
+    validated_color = gfx.Trail(1, color=color).color if gfx is not None else color
+    _CTX.flash = {"color": validated_color, "remaining": duration}
 
 def FC_STEP(events, dt):
     """
@@ -565,21 +656,62 @@ def FC_STEP(events, dt):
     """
     if not _CTX.running:
         return
+    generation = _CTX.scene_generation
+    if _CTX.transition is not None:
+        _fc_update_input(events)
+        if _CTX.running and _CTX.transition is not None:
+            _fc_update_transition(_CTX, dt)
+        return
+    if _CTX.paused:
+        _fc_update_input(events)
+        if _CTX.scene_generation != generation or not _CTX.running:
+            return
+        _CTX.dt = 0.0
+        if not _CTX.paused:
+            return
+        for fn in list(_CTX.pause_rules):
+            fn(_CTX)
+            if (_CTX.scene_generation != generation or
+                    not _CTX.paused or not _CTX.running or
+                    _CTX.transition is not None):
+                return
+        return
+    _fc_update_input(events)
+    if (_CTX.scene_generation != generation or _CTX.paused or
+            not _CTX.running or _CTX.transition is not None):
+        return
     _CTX.dt = float(dt)
     _CTX.time += _CTX.dt
+    if _CTX.flash is not None:
+        _CTX.flash["remaining"] -= max(0.0, _CTX.dt)
+        if _CTX.flash["remaining"] <= 0.0:
+            _CTX.flash = None
     if gfx is not None and hasattr(gfx, "update_effects"):
         gfx.update_effects(_CTX.dt, _CTX.time)
-
-    _fc_update_input(events)
+    if _CTX.scene_generation != generation or _CTX.transition is not None:
+        return
+    if _CTX.paused or not _CTX.running:
+        return
     _fc_tick_timers()
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_tick_entities()
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_update_animations(_CTX)
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_update_frame_animations(_CTX)
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_update_scheduled(_CTX)
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
+    _fc_update_sound_sequences(_CTX)
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_run_rules()
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_run_collisions()
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_update_tile_contacts(_CTX)
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_camera_effects_update(_CTX)
+    if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running or _CTX.transition is not None: return
     _fc_camera_follow_update(_CTX)
 
 def FC_DRAW(screen):
@@ -593,6 +725,15 @@ def FC_DRAW(screen):
     except Exception:
         pass
     _fc_render(screen)
+    if _CTX.flash is not None and gfx is not None:
+        gfx._draw_flash(screen, _CTX.flash["color"])
+    if _CTX.transition is not None and gfx is not None:
+        transition = _CTX.transition
+        t = transition["elapsed"] / transition["duration"]
+        p = t * 2.0 if t <= 0.5 else (1.0 - t) * 2.0
+        p = max(0.0, min(1.0, p))
+        gfx._draw_transition(screen, transition["effect"],
+                             p * p * (3.0 - 2.0 * p), transition["color"])
 
 def FC_RESET(scene_name=None):
     """Rebuild current scene (or a new one)."""
@@ -600,8 +741,622 @@ def FC_RESET(scene_name=None):
         scene_name = _CTX.scene
     _fc_build(scene_name)
 
+
+def GOTO(name):
+    if name not in _SCENES or not _SCENES.get(name):
+        raise ValueError("frameCraft: scene not found: %s" % name)
+    _fc_build(name)
+    return True
+
+
+def CURRENT_SCENE():
+    return _CTX.scene
+
+
+def PAUSE():
+    _CTX.paused = True
+    return _CTX.paused
+
+
+def RESUME():
+    _CTX.paused = False
+    return _CTX.paused
+
+
+def TOGGLE_PAUSE():
+    _CTX.paused = not _CTX.paused
+    return _CTX.paused
+
+
+def IS_PAUSED():
+    return _CTX.paused
+
+
+def SET_GLOBAL(name, value):
+    if not isinstance(name, basestring) or not name.strip():
+        raise ValueError("global name must be a non-empty string")
+    _CTX.globals[name] = value
+    return value
+
+
+def GET_GLOBAL(name, default=None):
+    return _CTX.globals.get(name, default)
+
+
+def CLEAR_GLOBALS():
+    _CTX.globals.clear()
+
+
 def FC_STOP():
+    STOP_ALL_SOUNDS()
     _CTX.running = False
+
+
+def _fc_audio_backend():
+    try:
+        mixer = pygame.mixer
+        if hasattr(mixer, "_cr_play"):
+            return "coderoom"
+    except Exception:
+        mixer = None
+    if mixer is not None:
+        try:
+            if (hasattr(mixer, "get_init") and hasattr(mixer, "init") and
+                    hasattr(mixer, "Sound") and hasattr(mixer, "Channel") and
+                    hasattr(mixer, "find_channel")):
+                return "native"
+        except Exception:
+            pass
+    return None
+
+
+def AUDIO_AVAILABLE():
+    return _fc_audio_backend() is not None
+
+
+def _fc_audio_number(value, name):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("%s must be a finite number" % name)
+    value = float(value)
+    if math.isnan(value) or math.isinf(value):
+        raise ValueError("%s must be a finite number" % name)
+    return value
+
+
+def _fc_audio_play(spec):
+    backend = _fc_audio_backend()
+    if backend == "native":
+        return _fc_native_play(spec)
+    if backend != "coderoom":
+        return None
+    if _CTX.audio_muted or _CTX.audio_volume == 0.0:
+        return None
+    try:
+        handle = pygame.mixer._cr_play(spec)
+        if isinstance(handle, (int, float)) and not isinstance(handle, bool):
+            return handle
+    except Exception:
+        return None
+    return None
+
+
+def _fc_native_audio_init():
+    global _FC_NATIVE_AUDIO_FAILED, _FC_NATIVE_AUDIO_FORMAT
+    if _FC_NATIVE_AUDIO_FAILED or pygame is None:
+        return False
+    try:
+        mixer = pygame.mixer
+        current = mixer.get_init()
+        if not current:
+            mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+            current = mixer.get_init()
+        if not current or len(current) < 3:
+            raise RuntimeError("mixer format unavailable")
+        frequency, sample_size, channels = int(current[0]), int(current[1]), int(current[2])
+        if frequency <= 0 or sample_size != -16 or channels not in (1, 2):
+            raise RuntimeError("unsupported mixer format")
+        fmt = (frequency, channels, sample_size)
+        if _FC_NATIVE_AUDIO_FORMAT is not None and _FC_NATIVE_AUDIO_FORMAT != fmt:
+            _fc_native_audio_cleanup()
+        _FC_NATIVE_AUDIO_FORMAT = fmt
+        return True
+    except Exception:
+        _FC_NATIVE_AUDIO_FAILED = True
+        return False
+
+
+def _fc_native_create_sound(spec):
+    global _FC_NATIVE_AUDIO_CACHE_BYTES
+    if not _fc_native_audio_init():
+        return None
+    try:
+        from array import array
+        rate, channels, sample_size = _FC_NATIVE_AUDIO_FORMAT
+        key = (spec["type"], spec["frequency"], spec["endFrequency"],
+               spec["duration"], spec["attack"], spec["release"], spec["delay"],
+               rate, channels, sample_size)
+        cached = _FC_NATIVE_AUDIO_CACHE.get(key)
+        if cached is not None:
+            return cached[0]
+        count = int(round(spec["duration"] * rate))
+        silence = int(round(spec["delay"] * rate))
+        samples = array("h", [0]) * (silence * channels)
+        phase = 0.0
+        state = 12345
+        start = spec["frequency"]
+        end = spec["endFrequency"]
+        nyquist = rate * 0.5
+        if start > nyquist * 0.999:
+            start = nyquist * 0.999
+        if end > nyquist * 0.999:
+            end = nyquist * 0.999
+        for i in range(count):
+            t = float(i) / rate
+            progress = float(i) / max(1, count - 1)
+            if start > 0.0 and end > 0.0:
+                freq = start * math.exp(math.log(end / start) * progress)
+            else:
+                freq = start + (end - start) * progress
+            freq = max(0.0, min(nyquist * 0.999, freq))
+            if spec["type"] == "noise":
+                state = (state * 25173 + 13849) % 65536
+                sample = (state / 32767.5) - 1.0
+            else:
+                cycle = (phase / (2.0 * math.pi)) % 1.0
+                if spec["type"] == "sine": sample = math.sin(phase)
+                elif spec["type"] == "square": sample = 1.0 if cycle < 0.5 else -1.0
+                elif spec["type"] == "triangle": sample = 1.0 - 4.0 * abs(cycle - 0.5)
+                else: sample = 2.0 * cycle - 1.0
+                phase += 2.0 * math.pi * freq / rate
+            envelope = 1.0
+            if spec["attack"] > 0.0 and t < spec["attack"]:
+                envelope = min(envelope, t / spec["attack"])
+            remaining = spec["duration"] - t
+            if spec["release"] > 0.0 and remaining < spec["release"]:
+                envelope = min(envelope, max(0.0, remaining / spec["release"]))
+            value = int(max(-32768, min(32767, sample * envelope * 32767.0)))
+            for unused in range(channels):
+                samples.append(value)
+        try:
+            pcm = samples.tobytes()
+        except AttributeError:
+            pcm = samples.tostring()
+        sound = pygame.mixer.Sound(buffer=pcm)
+        size = len(pcm)
+        if size <= 8 * 1024 * 1024:
+            while (_FC_NATIVE_AUDIO_CACHE_ORDER and
+                   (len(_FC_NATIVE_AUDIO_CACHE_ORDER) >= 32 or
+                    _FC_NATIVE_AUDIO_CACHE_BYTES + size > 8 * 1024 * 1024)):
+                old_key = _FC_NATIVE_AUDIO_CACHE_ORDER.pop(0)
+                old_sound, old_size = _FC_NATIVE_AUDIO_CACHE.pop(old_key)
+                _FC_NATIVE_AUDIO_CACHE_BYTES -= old_size
+            _FC_NATIVE_AUDIO_CACHE[key] = (sound, size)
+            _FC_NATIVE_AUDIO_CACHE_ORDER.append(key)
+            _FC_NATIVE_AUDIO_CACHE_BYTES += size
+        return sound
+    except Exception:
+        return None
+
+
+def _fc_native_audio_update_volume():
+    for handle in list(_FC_NATIVE_AUDIO_VOICES.keys()):
+        voice = _FC_NATIVE_AUDIO_VOICES.get(handle)
+        if voice is None:
+            continue
+        try:
+            channel = voice["channel"]
+            if not channel.get_busy() or (hasattr(channel, "get_sound") and
+                    channel.get_sound() is not voice["sound"]):
+                del _FC_NATIVE_AUDIO_VOICES[handle]
+                continue
+            channel.set_volume(0.0 if _CTX.audio_muted else
+                               voice["volume"] * _CTX.audio_volume)
+        except Exception:
+            _FC_NATIVE_AUDIO_VOICES.pop(handle, None)
+
+
+def _fc_native_play(spec):
+    global _FC_NATIVE_AUDIO_NEXT_HANDLE
+    if _CTX.audio_muted or _CTX.audio_volume == 0.0:
+        return None
+    sound = _fc_native_create_sound(spec)
+    if sound is None:
+        return None
+    _fc_native_audio_update_volume()
+    if len(_FC_NATIVE_AUDIO_VOICES) >= 24:
+        return None
+    channel = None
+    handle = None
+    try:
+        channel = pygame.mixer.find_channel(False)
+        if channel is None or channel.get_busy():
+            return None
+        channel.play(sound)
+        channel.set_volume(spec["volume"] * _CTX.audio_volume)
+        handle = _FC_NATIVE_AUDIO_NEXT_HANDLE
+        _FC_NATIVE_AUDIO_NEXT_HANDLE += 1
+        _FC_NATIVE_AUDIO_VOICES[handle] = {"handle": handle, "channel": channel,
+                                           "sound": sound, "volume": spec["volume"]}
+        return handle
+    except Exception:
+        if handle is not None:
+            _FC_NATIVE_AUDIO_VOICES.pop(handle, None)
+        if channel is not None:
+            try:
+                if hasattr(channel, "get_sound") and channel.get_sound() is sound:
+                    channel.stop()
+            except Exception:
+                pass
+        return None
+
+
+def _fc_native_stop(handle):
+    voice = _FC_NATIVE_AUDIO_VOICES.get(handle)
+    if voice is None:
+        return False
+    try:
+        channel = voice["channel"]
+        if (hasattr(channel, "get_sound") and channel.get_sound() is not voice["sound"]):
+            del _FC_NATIVE_AUDIO_VOICES[handle]
+            return False
+        channel.stop()
+        del _FC_NATIVE_AUDIO_VOICES[handle]
+        return True
+    except Exception:
+        _FC_NATIVE_AUDIO_VOICES.pop(handle, None)
+        return False
+
+
+def _fc_native_stop_all():
+    for handle in list(_FC_NATIVE_AUDIO_VOICES.keys()):
+        _fc_native_stop(handle)
+
+
+def _fc_native_is_playing(handle):
+    voice = _FC_NATIVE_AUDIO_VOICES.get(handle)
+    if voice is None:
+        return False
+    try:
+        channel = voice["channel"]
+        playing = channel.get_busy()
+        if hasattr(channel, "get_sound") and channel.get_sound() is not voice["sound"]:
+            playing = False
+        if not playing:
+            del _FC_NATIVE_AUDIO_VOICES[handle]
+        return bool(playing)
+    except Exception:
+        _FC_NATIVE_AUDIO_VOICES.pop(handle, None)
+        return False
+
+
+def _fc_native_audio_cleanup():
+    global _FC_NATIVE_AUDIO_CACHE_BYTES, _FC_NATIVE_AUDIO_FORMAT
+    _fc_native_stop_all()
+    _FC_NATIVE_AUDIO_CACHE.clear()
+    _FC_NATIVE_AUDIO_CACHE_ORDER[:] = []
+    _FC_NATIVE_AUDIO_CACHE_BYTES = 0
+    _FC_NATIVE_AUDIO_FORMAT = None
+
+
+_FC_SOUND_PRESETS = {
+    "jump": {"wave": "triangle", "frequency": 280, "end_frequency": 880, "duration": 0.180, "volume": 0.65, "attack": 0.005, "release": 0.070},
+    "double_jump": {"wave": "sine", "frequency": 520, "end_frequency": 1320, "duration": 0.160, "volume": 0.60, "attack": 0.005, "release": 0.060},
+    "land": {"wave": "noise", "frequency": 180, "end_frequency": 65, "duration": 0.100, "volume": 0.40, "attack": 0.002, "release": 0.090},
+    "step": {"wave": "noise", "frequency": 350, "end_frequency": 120, "duration": 0.065, "volume": 0.22, "attack": 0.002, "release": 0.055},
+    "dash": {"wave": "noise", "frequency": 1800, "end_frequency": 250, "duration": 0.140, "volume": 0.45, "attack": 0.005, "release": 0.110},
+    "bounce": {"wave": "sine", "frequency": 180, "end_frequency": 650, "duration": 0.160, "volume": 0.65, "attack": 0.003, "release": 0.100},
+    "fall": {"wave": "triangle", "frequency": 750, "end_frequency": 90, "duration": 0.450, "volume": 0.50, "attack": 0.010, "release": 0.180},
+    "teleport": {"wave": "sine", "frequency": 180, "end_frequency": 2400, "duration": 0.320, "volume": 0.55, "attack": 0.020, "release": 0.100},
+    "coin": {"wave": "sine", "frequency": 950, "end_frequency": 1650, "duration": 0.140, "volume": 0.65, "attack": 0.002, "release": 0.090},
+    "gem": {"wave": "sine", "frequency": 1350, "end_frequency": 2600, "duration": 0.220, "volume": 0.55, "attack": 0.003, "release": 0.160},
+    "pickup": {"wave": "triangle", "frequency": 440, "end_frequency": 920, "duration": 0.120, "volume": 0.60, "attack": 0.003, "release": 0.065},
+    "powerup": {"wave": "triangle", "frequency": 220, "end_frequency": 1760, "duration": 0.400, "volume": 0.65, "attack": 0.010, "release": 0.110},
+    "powerdown": {"wave": "triangle", "frequency": 1100, "end_frequency": 130, "duration": 0.380, "volume": 0.55, "attack": 0.005, "release": 0.160},
+    "heal": {"wave": "sine", "frequency": 420, "end_frequency": 1250, "duration": 0.300, "volume": 0.50, "attack": 0.030, "release": 0.180},
+    "unlock": {"wave": "triangle", "frequency": 650, "end_frequency": 1450, "duration": 0.180, "volume": 0.60, "attack": 0.003, "release": 0.100},
+    "checkpoint": {"wave": "sine", "frequency": 600, "end_frequency": 1200, "duration": 0.260, "volume": 0.65, "attack": 0.010, "release": 0.150},
+    "laser": {"wave": "sawtooth", "frequency": 1500, "end_frequency": 180, "duration": 0.160, "volume": 0.35, "attack": 0.002, "release": 0.110},
+    "shoot": {"wave": "square", "frequency": 450, "end_frequency": 70, "duration": 0.100, "volume": 0.32, "attack": 0.002, "release": 0.080},
+    "missile": {"wave": "noise", "frequency": 1200, "end_frequency": 100, "duration": 0.450, "volume": 0.55, "attack": 0.015, "release": 0.200},
+    "explosion": {"wave": "noise", "frequency": 240, "end_frequency": 35, "duration": 0.650, "volume": 0.85, "attack": 0.002, "release": 0.580},
+    "hit": {"wave": "noise", "frequency": 650, "end_frequency": 90, "duration": 0.120, "volume": 0.65, "attack": 0.002, "release": 0.100},
+    "hurt": {"wave": "sawtooth", "frequency": 320, "end_frequency": 75, "duration": 0.220, "volume": 0.40, "attack": 0.003, "release": 0.160},
+    "shield": {"wave": "sine", "frequency": 280, "end_frequency": 1100, "duration": 0.280, "volume": 0.55, "attack": 0.015, "release": 0.150},
+    "zap": {"wave": "square", "frequency": 1800, "end_frequency": 120, "duration": 0.090, "volume": 0.25, "attack": 0.002, "release": 0.070},
+    "door_open": {"wave": "triangle", "frequency": 100, "end_frequency": 320, "duration": 0.350, "volume": 0.45, "attack": 0.020, "release": 0.120},
+    "door_close": {"wave": "triangle", "frequency": 320, "end_frequency": 75, "duration": 0.280, "volume": 0.50, "attack": 0.005, "release": 0.100},
+    "switch": {"wave": "square", "frequency": 850, "end_frequency": 450, "duration": 0.055, "volume": 0.25, "attack": 0.002, "release": 0.040},
+    "engine": {"wave": "sawtooth", "frequency": 65, "end_frequency": 140, "duration": 0.500, "volume": 0.25, "attack": 0.080, "release": 0.150},
+    "thrust": {"wave": "noise", "frequency": 350, "end_frequency": 850, "duration": 0.350, "volume": 0.40, "attack": 0.050, "release": 0.150},
+    "splash": {"wave": "noise", "frequency": 1800, "end_frequency": 350, "duration": 0.300, "volume": 0.45, "attack": 0.005, "release": 0.240},
+    "break": {"wave": "noise", "frequency": 2400, "end_frequency": 180, "duration": 0.200, "volume": 0.65, "attack": 0.002, "release": 0.170},
+    "collision": {"wave": "noise", "frequency": 450, "end_frequency": 60, "duration": 0.180, "volume": 0.65, "attack": 0.002, "release": 0.155},
+    "click": {"wave": "sine", "frequency": 850, "end_frequency": 550, "duration": 0.055, "volume": 0.45, "attack": 0.002, "release": 0.040},
+    "hover": {"wave": "sine", "frequency": 1200, "end_frequency": 1350, "duration": 0.045, "volume": 0.20, "attack": 0.003, "release": 0.030},
+    "confirm": {"wave": "triangle", "frequency": 550, "end_frequency": 1100, "duration": 0.150, "volume": 0.50, "attack": 0.005, "release": 0.080},
+    "cancel": {"wave": "triangle", "frequency": 550, "end_frequency": 220, "duration": 0.150, "volume": 0.45, "attack": 0.005, "release": 0.080},
+    "error": {"wave": "square", "frequency": 180, "end_frequency": 120, "duration": 0.220, "volume": 0.30, "attack": 0.005, "release": 0.130},
+    "warning": {"wave": "triangle", "frequency": 720, "end_frequency": 520, "duration": 0.250, "volume": 0.50, "attack": 0.010, "release": 0.100},
+    "tick": {"wave": "sine", "frequency": 1000, "end_frequency": 1000, "duration": 0.060, "volume": 0.45, "attack": 0.002, "release": 0.045},
+    "alarm": {"wave": "sawtooth", "frequency": 450, "end_frequency": 1100, "duration": 0.400, "volume": 0.35, "attack": 0.015, "release": 0.080},
+}
+
+
+def SOUND_NAMES():
+    return sorted(_FC_SOUND_PRESETS.keys())
+
+
+def SOUND(name, volume=1.0, pitch=1.0, delay=0.0):
+    if not isinstance(name, basestring):
+        raise ValueError("sound name must be a string")
+    name = name.strip().lower()
+    if name not in _FC_SOUND_PRESETS:
+        raise ValueError("unknown sound: %s" % name)
+    volume = _fc_audio_number(volume, "volume")
+    pitch = _fc_audio_number(pitch, "pitch")
+    if volume < 0.0 or volume > 1.0:
+        raise ValueError("volume must be between 0 and 1")
+    if pitch < 0.1 or pitch > 4.0:
+        raise ValueError("pitch must be between 0.1 and 4.0")
+    preset = _FC_SOUND_PRESETS[name]
+    frequency = max(20.0, min(18000.0, preset["frequency"] * pitch))
+    end_frequency = max(20.0, min(18000.0, preset["end_frequency"] * pitch))
+    return TONE(frequency=frequency, duration=preset["duration"],
+                wave=preset["wave"], volume=preset["volume"] * volume,
+                end_frequency=end_frequency, attack=preset["attack"],
+                release=preset["release"], delay=delay)
+
+
+def _fc_sequence_duration(events):
+    duration = 0.0
+    for event in events:
+        preset = _FC_SOUND_PRESETS[event[1]]
+        duration = max(duration, event[0] + preset["duration"])
+    return duration
+
+
+def _fc_sequence_stop_entry(sequence):
+    for handle in list(sequence["handles"]):
+        STOP_SOUND(handle)
+    sequence["handles"] = []
+
+
+def SOUND_SEQUENCE(name, events, repeat=False, volume=1.0):
+    if not isinstance(name, basestring) or not name.strip():
+        raise ValueError("sequence name must be a non-empty string")
+    if not _is_list(events) or not events or len(events) > 256:
+        raise ValueError("events must contain between 1 and 256 entries")
+    volume = _fc_audio_number(volume, "volume")
+    if volume < 0.0 or volume > 1.0:
+        raise ValueError("volume must be between 0 and 1")
+    copied = []
+    previous = -1.0
+    for event in events:
+        if not isinstance(event, tuple) or len(event) not in (2, 3, 4):
+            raise ValueError("each event must be a tuple of 2, 3 or 4 values")
+        when = _fc_audio_number(event[0], "time")
+        if when < 0.0 or when < previous:
+            raise ValueError("event times must be nonnegative and ascending")
+        sound_name = event[1]
+        if not isinstance(sound_name, basestring):
+            raise ValueError("sound name must be a string")
+        sound_name = sound_name.strip().lower()
+        if sound_name not in _FC_SOUND_PRESETS:
+            raise ValueError("unknown sound: %s" % sound_name)
+        event_volume = 1.0 if len(event) < 3 else _fc_audio_number(event[2], "volume")
+        pitch = 1.0 if len(event) < 4 else _fc_audio_number(event[3], "pitch")
+        if event_volume < 0.0 or event_volume > 1.0:
+            raise ValueError("volume must be between 0 and 1")
+        if pitch < 0.1 or pitch > 4.0:
+            raise ValueError("pitch must be between 0.1 and 4")
+        copied.append((when, sound_name, event_volume, pitch))
+        previous = when
+    sequence_duration = _fc_sequence_duration(copied)
+    old = _CTX.sound_sequences.get(name)
+    if old is not None:
+        _fc_sequence_stop_entry(old)
+    sequence = {"events": copied, "repeat": bool(repeat), "volume": volume,
+                "duration": sequence_duration, "time": 0.0, "index": 0,
+                "paused": False, "handles": []}
+    _CTX.sound_sequences[name] = sequence
+    _fc_sequence_fire_due(sequence)
+    return name
+
+
+def _fc_sequence_fire_due(sequence):
+    events = sequence["events"]
+    while sequence["index"] < len(events) and events[sequence["index"]][0] <= sequence["time"]:
+        event = events[sequence["index"]]
+        handle = SOUND(event[1], volume=sequence["volume"] * event[2], pitch=event[3])
+        if handle is not None:
+            sequence["handles"].append(handle)
+        sequence["index"] += 1
+
+
+def _fc_update_sound_sequences(ctx):
+    if not ctx.sound_sequences:
+        return
+    dt = max(0.0, float(ctx.dt))
+    for name in list(ctx.sound_sequences.keys()):
+        sequence = ctx.sound_sequences.get(name)
+        if sequence is None:
+            continue
+        sequence["handles"] = [handle for handle in sequence["handles"]
+                               if SOUND_PLAYING(handle)]
+        if sequence["paused"]:
+            continue
+        if sequence["repeat"] and sequence["time"] + dt >= sequence["duration"]:
+            duration = sequence["duration"]
+            total = sequence["time"] + dt
+            cycles = int(total / duration) if duration > 0.0 else 1
+            cycles = max(1, min(cycles, 1024))
+            sequence["time"] = duration
+            _fc_sequence_fire_due(sequence)
+            sequence["time"] = total - cycles * duration
+            sequence["index"] = 0
+            _fc_sequence_fire_due(sequence)
+        else:
+            sequence["time"] += dt
+            _fc_sequence_fire_due(sequence)
+            if (not sequence["repeat"] and
+                    sequence["time"] >= sequence["duration"]):
+                del ctx.sound_sequences[name]
+
+
+def SOUND_SEQUENCE_STOP(name):
+    sequence = _CTX.sound_sequences.pop(name, None)
+    if sequence is None:
+        return False
+    _fc_sequence_stop_entry(sequence)
+    return True
+
+
+def SOUND_SEQUENCE_PAUSE(name):
+    sequence = _CTX.sound_sequences.get(name)
+    if sequence is None:
+        return False
+    sequence["paused"] = True
+    return True
+
+
+def SOUND_SEQUENCE_RESUME(name):
+    sequence = _CTX.sound_sequences.get(name)
+    if sequence is None:
+        return False
+    sequence["paused"] = False
+    return True
+
+
+def SOUND_SEQUENCE_PLAYING(name):
+    sequence = _CTX.sound_sequences.get(name)
+    return bool(sequence is not None and not sequence["paused"])
+
+
+def SOUND_SEQUENCE_STOP_ALL():
+    for name in list(_CTX.sound_sequences.keys()):
+        SOUND_SEQUENCE_STOP(name)
+
+
+def TONE(frequency=440.0, duration=0.2, wave="sine", volume=0.5,
+         end_frequency=None, attack=0.005, release=0.05, delay=0.0):
+    frequency = _fc_audio_number(frequency, "frequency")
+    duration = _fc_audio_number(duration, "duration")
+    volume = _fc_audio_number(volume, "volume")
+    attack = _fc_audio_number(attack, "attack")
+    release = _fc_audio_number(release, "release")
+    delay = _fc_audio_number(delay, "delay")
+    if end_frequency is None:
+        end_frequency = frequency
+    else:
+        end_frequency = _fc_audio_number(end_frequency, "end_frequency")
+    if wave not in ("sine", "square", "triangle", "sawtooth", "noise"):
+        raise ValueError("unsupported wave")
+    if frequency < 20.0 or frequency > 18000.0:
+        raise ValueError("frequency must be between 20 and 18000 Hz")
+    if end_frequency < 20.0 or end_frequency > 18000.0:
+        raise ValueError("end_frequency must be between 20 and 18000 Hz")
+    if duration < 0.005 or duration > 10.0:
+        raise ValueError("duration must be between 0.005 and 10 seconds")
+    if volume < 0.0 or volume > 1.0:
+        raise ValueError("volume must be between 0 and 1")
+    if attack < 0.0 or release < 0.0:
+        raise ValueError("attack and release must be nonnegative")
+    if delay < 0.0 or delay > 10.0:
+        raise ValueError("delay must be between 0 and 10 seconds")
+    attack = min(attack, duration)
+    release = min(release, duration)
+    if attack + release > duration:
+        scale = duration / (attack + release)
+        attack *= scale
+        release *= scale
+    spec = {"type": wave, "frequency": float(frequency),
+            "endFrequency": float(end_frequency), "duration": float(duration),
+            "volume": float(volume), "attack": float(attack),
+            "release": float(release), "delay": float(delay)}
+    return _fc_audio_play(spec)
+
+
+def STOP_SOUND(handle):
+    backend = _fc_audio_backend()
+    if backend == "native":
+        return _fc_native_stop(handle)
+    if handle is None or backend != "coderoom":
+        return False
+    try:
+        return bool(pygame.mixer._cr_stop(handle))
+    except Exception:
+        return False
+
+
+def STOP_ALL_SOUNDS():
+    for sequence in list(_CTX.sound_sequences.values()):
+        sequence["handles"] = []
+    _CTX.sound_sequences.clear()
+    backend = _fc_audio_backend()
+    if backend == "native":
+        _fc_native_stop_all()
+    elif backend == "coderoom":
+        try:
+            pygame.mixer._cr_stop_all()
+        except Exception:
+            pass
+
+
+def SOUND_PLAYING(handle):
+    backend = _fc_audio_backend()
+    if backend == "native":
+        return _fc_native_is_playing(handle)
+    if handle is None or backend != "coderoom":
+        return False
+    try:
+        return bool(pygame.mixer._cr_is_playing(handle))
+    except Exception:
+        return False
+
+
+_FC_AUDIO_UNSET = object()
+
+
+def VOLUME(value=_FC_AUDIO_UNSET):
+    if value is _FC_AUDIO_UNSET:
+        return _CTX.audio_volume
+    value = _fc_audio_number(value, "volume")
+    value = max(0.0, min(1.0, value))
+    _CTX.audio_volume = value
+    if _fc_audio_backend() == "coderoom":
+        try:
+            pygame.mixer._cr_set_volume(value)
+        except Exception:
+            pass
+    elif _fc_audio_backend() == "native":
+        _fc_native_audio_update_volume()
+    return _CTX.audio_volume
+
+
+def MUTE():
+    _CTX.audio_muted = True
+    if _fc_audio_backend() == "coderoom":
+        try:
+            pygame.mixer._cr_mute(True)
+        except Exception:
+            pass
+    elif _fc_audio_backend() == "native":
+        _fc_native_audio_update_volume()
+
+
+def UNMUTE():
+    _CTX.audio_muted = False
+    if _fc_audio_backend() == "coderoom":
+        try:
+            pygame.mixer._cr_mute(False)
+        except Exception:
+            pass
+    elif _fc_audio_backend() == "native":
+        _fc_native_audio_update_volume()
+
+
+def IS_MUTED():
+    return bool(_CTX.audio_muted)
 
 
 def SEQUENCE(steps, repeat=False, duration=None):
@@ -673,7 +1428,10 @@ def _fc_update_scheduled(ctx):
     handles = sorted(ctx.scheduled.keys())
     scheduled = ctx.scheduled
     scene = ctx.scene
+    generation = ctx.scene_generation
     for handle in handles:
+        if ctx.scene_generation != generation or ctx.paused or not ctx.running:
+            return
         entry = ctx.scheduled.get(handle)
         if entry is None:
             continue
@@ -685,12 +1443,16 @@ def _fc_update_scheduled(ctx):
                 break
             entry["next_index"] += 1
             handler(ctx)
-            if ctx.scheduled is not scheduled or ctx.scene != scene:
+            if (ctx.scene_generation != generation or ctx.paused or
+                    not ctx.running or ctx.scheduled is not scheduled or
+                    ctx.scene != scene):
                 return
             if ctx.scheduled.get(handle) is not entry:
                 break
 
-        if ctx.scheduled is not scheduled or ctx.scene != scene:
+        if (ctx.scene_generation != generation or ctx.paused or
+                not ctx.running or ctx.scheduled is not scheduled or
+                ctx.scene != scene):
             return
         if ctx.scheduled.get(handle) is not entry:
             continue
@@ -711,7 +1473,9 @@ def _fc_update_scheduled(ctx):
                 break
             entry["next_index"] += 1
             handler(ctx)
-            if ctx.scheduled is not scheduled or ctx.scene != scene:
+            if (ctx.scene_generation != generation or ctx.paused or
+                    not ctx.running or ctx.scheduled is not scheduled or
+                    ctx.scene != scene):
                 return
             if ctx.scheduled.get(handle) is not entry:
                 break
@@ -938,16 +1702,25 @@ def _fc_update_input(events):
     _CTX._actions_edge = down.difference(prev)
 
 def _fc_tick_timers():
+    generation = _CTX.scene_generation
     for te in list(_CTX.timers):
+        if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running:
+            return
         te.t += _CTX.dt
         while te.t >= te.every:
             te.t -= te.every
             te.fn(_CTX)
+            if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running:
+                return
+
 
 def _fc_tick_entities():
+    generation = _CTX.scene_generation
     _CTX._navigation_frame = getattr(_CTX, "_navigation_frame", 0) + 1
     # grid cooldown timers
     for e in list(_CTX.entities.values()):
+        if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running:
+            return
         if (not e.alive or _CTX.entities.get(e.name) is not e or
                 not _fc_entity_enabled(e)):
             continue
@@ -956,6 +1729,8 @@ def _fc_tick_entities():
 
     # integrate px velocities
     for e in list(_CTX.entities.values()):
+        if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running:
+            return
         if (not e.alive or _CTX.entities.get(e.name) is not e or
                 not _fc_entity_enabled(e)):
             continue
@@ -1732,7 +2507,10 @@ def _fc_update_frame_animations(ctx):
     if not ctx.frame_animations:
         return
     dt = max(0.0, ctx.dt)
+    generation = ctx.scene_generation
     for name in list(ctx.frame_animations.keys()):
+        if ctx.scene_generation != generation or ctx.paused or not ctx.running:
+            return
         animation = ctx.frame_animations.get(name)
         if animation is None:
             continue
@@ -1779,7 +2557,10 @@ def _fc_update_animations(ctx):
     if not ctx.animations:
         return
     dt = max(0.0, ctx.dt)
+    generation = ctx.scene_generation
     for key in list(ctx.animations.keys()):
+        if ctx.scene_generation != generation or ctx.paused or not ctx.running:
+            return
         anim = ctx.animations.get(key)
         if anim is None:
             continue
@@ -1824,17 +2605,54 @@ def _fc_update_animations(ctx):
             ctx.animations.pop(key, None)
 
 def _fc_run_rules():
+    generation = _CTX.scene_generation
     for fn in list(_CTX.rules):
+        if (_CTX.scene_generation != generation or _CTX.paused or
+                not _CTX.running or _CTX.transition is not None):
+            return
         fn(_CTX)
+        if (_CTX.scene_generation != generation or _CTX.paused or
+                not _CTX.running or _CTX.transition is not None):
+            return
+
+
+def RULE(handler):
+    if isinstance(handler, basestring):
+        fn = _CTX.fn.get(handler)
+        if fn:
+            _CTX.rules.append(fn)
+            return fn
+        return None
+    _CTX.rules.append(handler)
+    return handler
+
+
+def PAUSE_RULE(handler):
+    if isinstance(handler, basestring):
+        fn = _CTX.fn.get(handler)
+        if fn:
+            _CTX.pause_rules.append(fn)
+            return fn
+        return None
+    _CTX.pause_rules.append(handler)
+    return handler
+
 
 def _fc_run_collisions():
+    generation = _CTX.scene_generation
     for (ta, tb, handler) in list(_CTX.collisions):
+        if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running:
+            return
         A = _CTX.all_tag(ta)
         B = _CTX.all_tag(tb)
         if not A or not B:
             continue
         for a in A:
+            if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running:
+                return
             for b in B:
+                if _CTX.scene_generation != generation or _CTX.paused or not _CTX.running:
+                    return
                 if a is b:
                     continue
                 if (_CTX.entities.get(a.name) is not a or
@@ -1855,6 +2673,9 @@ def _fc_run_collisions():
                         h = _CTX.fn.get(handler)
                     if h:
                         h(_CTX, a, b)
+                        if (_CTX.scene_generation != generation or
+                                _CTX.paused or not _CTX.running):
+                            return
 
 def _fc_render(screen):
     # clear
@@ -2423,17 +3244,6 @@ def DESTROY(name):
         del _CTX.frame_animations[name]
     _CTX._remove_entity(name)
     return True
-
-def RULE(handler):
-    if isinstance(handler, basestring):
-        fn = _CTX.fn.get(handler)
-        if fn:
-            _CTX.rules.append(fn)
-            return fn
-        return None
-    else:
-        _CTX.rules.append(handler)
-        return handler
 
 def EVERY(seconds, handler):
     if isinstance(handler, basestring):
@@ -3662,6 +4472,7 @@ def _fc_update_tile_contacts(ctx):
         return
 
     scene = ctx.scene
+    generation = ctx.scene_generation
     handlers = list(ctx.tile_handlers)
     registrations = {}
     for registration in handlers:
@@ -3692,7 +4503,7 @@ def _fc_update_tile_contacts(ctx):
                         if not _fc_tile_entity_valid(ctx, name, entity):
                             break
                         reg[3](ctx, entity, contact["x"], contact["y"])
-                        if ctx.scene != scene:
+                        if ctx.scene_generation != generation or ctx.scene != scene:
                             return
                 if ctx.tile_contacts.get(key) is contact:
                     del ctx.tile_contacts[key]
@@ -3714,7 +4525,7 @@ def _fc_update_tile_contacts(ctx):
                         if not _fc_tile_entity_valid(ctx, name, entity):
                             break
                         reg[3](ctx, entity, contact["x"], contact["y"])
-                        if ctx.scene != scene:
+                        if ctx.scene_generation != generation or ctx.scene != scene:
                             return
                 if ctx.tile_contacts.get(key) is contact:
                     del ctx.tile_contacts[key]
@@ -3729,7 +4540,7 @@ def _fc_update_tile_contacts(ctx):
                     if not _fc_tile_entity_valid(ctx, name, entity):
                         break
                     reg[3](ctx, entity, x, y)
-                    if ctx.scene != scene:
+                    if ctx.scene_generation != generation or ctx.scene != scene:
                         return
             continue
 
@@ -3740,7 +4551,7 @@ def _fc_update_tile_contacts(ctx):
                     if not _fc_tile_entity_valid(ctx, name, entity):
                         break
                     reg[3](ctx, entity, old_contact["x"], old_contact["y"])
-                    if ctx.scene != scene:
+                    if ctx.scene_generation != generation or ctx.scene != scene:
                         return
             if (not _fc_tile_entity_valid(ctx, name, entity) or
                     ctx.tile_contacts.get(key) is not old_contact):
@@ -3753,7 +4564,7 @@ def _fc_update_tile_contacts(ctx):
                     if not _fc_tile_entity_valid(ctx, name, entity):
                         break
                     reg[3](ctx, entity, x, y)
-                    if ctx.scene != scene:
+                    if ctx.scene_generation != generation or ctx.scene != scene:
                         return
 
 
@@ -3848,6 +4659,9 @@ def START_STANDALONE(scene_name=None):
         for ev in events:
             if ev.type == pygame.QUIT:
                 running = False
+    STOP_ALL_SOUNDS()
+    STOP_ALL_SOUNDS()
+    _fc_native_audio_cleanup()
     pygame.quit()
 
 def START(scene_name=None):

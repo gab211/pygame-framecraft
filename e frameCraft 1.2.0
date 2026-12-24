@@ -1,0 +1,22 @@
+ CHANGELOG.md                         |  26 [32m++[m
+ docs/ai/engine-contract.md           | 286 [32m++++++++[m[31m----[m
+ docs/ai/generation-guidelines.md     | 152 [32m++++[m[31m--[m
+ docs/api/core.md                     | 214 [32m+++++++[m[31m--[m
+ docs/api/gfx.md                      | 136 [32m+++++[m[31m-[m
+ docs/api/physics.md                  | 112 [32m++++[m[31m-[m
+ docs/api/sim.md                      | 180 [32m+++++++[m[31m-[m
+ docs/api/ui.md                       | 112 [32m++++[m[31m-[m
+ docs/architecture.md                 |  37 [32m+[m[31m-[m
+ docs/getting-started.md              |   4 [32m+[m[31m-[m
+ docs/guides/interactive-sandboxes.md |   2 [32m+[m[31m-[m
+ docs/guides/sensors-and-robotics.md  |   2 [32m+[m[31m-[m
+ docs/index.md                        |   8 [32m+[m[31m-[m
+ docs/simspec/examples.md             |   4 [32m+[m[31m-[m
+ docs/simspec/overview.md             |   2 [32m+[m[31m-[m
+ docs/simspec/schema-reference.md     |  10 [32m+[m[31m-[m
+ pyproject.toml                       |   2 [32m+[m[31m-[m
+ src/frameCraft.py                    | 862 [32m++++++++++++++++++++++++++++++++++[m[31m-[m
+ src/frameCraftGFX.py                 |  68 [32m+++[m
+ src/frameCraftSim.py                 |  12 [32m+[m[31m-[m
+ tests/test_vbutton_rendering.py      |  36 [32m+[m[31m-[m
+ 21 files changed, 1999 insertions(+), 268 deletions(-)

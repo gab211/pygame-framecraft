@@ -1,51 +1,105 @@
 # AI Generation Guidelines for frameCraft
 
-Use the [Engine Contract](engine-contract.md) as the API authority for every generated project. The installed source implementation takes precedence over prose, older snippets and assumptions about Pygame. Deliver complete, runnable code within the requested runtime; do not invent APIs, SimSpec keys, widgets, force types or simulation actions.
+Use the [Engine Contract](engine-contract.md) as the standalone technical authority. These guidelines describe implementation choices and quality; they do not redefine API signatures. Generate complete code for the requested runtime, and never invent APIs, SimSpec keys, widgets, force types, actions or host services.
 
-## Choose an implementation approach
+## A. Choose the smallest suitable architecture
 
-### 1. Programmatic games
+| Need | Preferred approach |
+|---|---|
+| Game rules, grid logic, algorithms, custom equations, lessons | Core (`frameCraft`) alone; add GFX/UI only when presentation needs them. |
+| Procedural entity artwork, particles, camera-aware geometry | Add `frameCraftGFX`; do not add Physics solely to draw. |
+| Text/HUD, responsive controls, charts and dashboards | Add `frameCraftUI`; use Core VBUTTON for actual touch input. |
+| Rigid bodies, impulses, shape contacts, sensors or raycasts | `frameCraftPhysics`; it can run headlessly. |
+| Reusable declarative rigid-body experiment with supported forces, controls and measurements | `frameCraftSim` + SimSpec 0.1. |
+| Physics model plus student-authored controller, richer UI, orchestration or custom derived measurements | Hybrid: Sim owns the rigid-body world; Python/Core rules own the additional logic. Advance it exactly once per frame. |
 
-Use Core (`frameCraft`) with Python-defined entities, rules and state for games, algorithm visualizations, custom mechanics, procedural scenes, and lessons where update logic is central or does not fit SimSpec's rigid-body model. Core handles input and frame updates; GFX draws procedural geometry; UI presents changing values. Keep model state in named variables/entities and separate it from draw descriptions. This is the best fit for grid games, traffic logic/controllers, braking-distance calculations, casino trial orchestration, and custom algorithms.
+Avoid importing/initializing modules that the application does not need. SimSpec is not a general-purpose rules language: keep unsupported algorithms and arbitrary callbacks in ordinary Python.
 
-### 2. Declarative SimSpec sandboxes
+## B. Prefer existing framework functions
 
-Use `frameCraftSim.Simulation(spec)` when the experiment is naturally a set of circle/box/convex-polygon bodies, a Physics world, supported forces, controls, measurements, presets and collision/sensor/timer actions. SimSpec makes model parameters inspectable and editable, and its standard install supplies Core controls, body bindings and simple status/measurement text. Validate structure against the closed SimSpec 0.1 vocabulary in the Engine Contract. Never express non-rigid-body rules, charts, arbitrary Python callbacks, road networks or general-purpose algorithms as fictional declarative features.
+Before writing a subsystem, check the contract for an existing API:
 
-### 3. Hybrid SimSpec + Python simulations
+- Use GFX procedural generators for common ships, characters, objects and props instead of large hand-authored part lists.
+- Use `Layout`, `Row`, `Column`, `Grid`, `Inset`, `Anchor`, `Wrap`, and `Viewport` instead of hard-coded layout coordinates.
+- Use Core camera conversion/follow rather than maintaining a second world-to-screen transform.
+- Use `ANIMATE` and `ANIMATE_GFX`/`ANIMATE_SPRITE` for suitable property/frame animation.
+- Use `AFTER`, `EVERY`, or `SEQUENCE` instead of blocking waits.
+- Use `TILEMAP`, `TILE_DEFINE`, pathfinding and tile movement instead of rebuilding grid/navigation infrastructure.
+- Use `CHASE`, `FLEE`, `WANDER`, `MOVE_TO`, and `PATROL` when their simple movement behavior matches the need; do not describe them as advanced planning.
+- Use `Panel`, `Metric`, `Status`, `Legend`, `BarAxis`, `ProgressBar`, and `LineChart` for suitable dashboard/measurement presentation.
+- Use `ParameterBinding` for bounded adjustable values and `ExperimentSeries` for repeatable sweeps/repetitions.
+- Use a suitable built-in `SOUND` preset before creating a custom `TONE`.
 
-Use a hybrid when SimSpec can own the rigid-body world and reproducible configuration, but Python must implement student-editable controllers, derived measurements, richer visual composition, orchestration, or specialized UI. Advance `Simulation.update(ctx.dt)` from a Core rule (or use its installed rule), use public Physics objects/events and public GFX/UI calls, and synchronize presentation deliberately. Avoid advancing the same simulation twice. Make it clear which values are computed by Physics, by a Python model, or only animated for visual explanation.
+Do not use a helper simply because it exists: prefer the smallest clear mechanism that fits the learning objective.
 
-## Appropriate learning domains
+## C. Visual quality
 
-Use programmatic or hybrid implementations for games; computer science and algorithms; mechanics and physics; robotics and ray-based sensing; traffic and controller experiments; mathematics; probability and statistics; and other STEM topics whose equations and interactions can be implemented with the existing Python APIs. Physics/SimSpec models may use only the shapes, forces, events and measurements documented in the Contract. Other STEM subjects can be modeled directly in Python with explicit equations and data; their use does not imply a built-in engine subsystem.
+- Establish a clear hierarchy: primary subject, current task/state, then supporting measurements and controls.
+- Choose a compact palette with consistent semantic colors and sufficient foreground/background contrast.
+- Use readable text sizes and short labels; place explanatory HUD text in UI rather than accidental entity layers.
+- Align controls and labels; use consistent spacing and avoid clipping/overlap at supported viewport sizes.
+- Separate world-space art, screen-space HUD and interactive controls. Use GFX `gfx_screen_space` only where screen anchoring is intended.
+- Apply themes and state styles deliberately; avoid global theme leakage across scenes.
+- Add animation, particles, camera shake, flash and sound only when they communicate state or feedback. Keep effects short and restrained.
+- Clearly distinguish calculated model state from illustrative visual motion. Visual particles are not physical evidence.
 
-## Learning design requirements
+## D. Interaction
 
-- Expose a small set of meaningful parameters with clear labels, bounds, units and sensible starting values. Ensure controls actually modify the model and make reset behavior obvious.
-- Separate model, presentation and controls: calculations and state transitions should be readable Python functions; GFX should visualize that state; Core input/virtual buttons should request changes; UI should report results.
-- Provide an experiment loop: change a parameter, run/pause/step, observe results, reset and compare. Add presets only when they represent useful contrasting cases.
-- Show informative, correctly named measurements with units and an understandable connection to the model. Distinguish instantaneous values from accumulated statistics.
-- Seed random experiments and make the seed or preset selectable/displayed where repeatability matters. Use `frameCraftSim`'s RNG/statistics API when suitable; for custom Python randomness use only standard-library facilities confirmed available in the target runtime, and disclose reproducibility assumptions.
-- Keep Python student-readable: descriptive names, short functions, explicit intermediate quantities and comments explaining equations or deliberate simplifications. Provide clear extension points for assignments (e.g. a controller function or parameter range), not hidden engine modifications.
-- State assumptions and limitations. Do not claim a simplified model is a complete real-world prediction.
+- Bind keyboard and touch to the same semantic action names.
+- Compute VBUTTON rectangles from current layout dimensions, not guessed fixed coordinates.
+- Use `ctx.pressed(action)` for one-shot decisions and `ctx.down(action)` for continuous movement.
+- Do not make an essential action depend only on hover.
+- Provide clear pause/resume, reset and scene navigation where appropriate; preserve or reset state intentionally.
+- Keep disabled and hidden controls distinct: hiding removes pointer participation; disabling suppresses the shared action from both pointer and keyboard.
 
-## Graphics, animation and measurements
+## E. Performance and lifecycle
 
-Target the clarity and finish of Traffic Lab, Casino Lab and Braking Lab: consistent palettes, legible labels, clear control hierarchy, procedural artwork with enough detail to identify objects, and deliberate feedback for state changes. Use one explicit transform between Physics world coordinates (x-right/y-up) and screen coordinates (x-right/y-down). Keep entity dimensions, local offsets and absolute screen positions distinct. For centered GFX rectangles use negative half-width/height offsets; `anchor="topleft"` instead makes offsets relative to the entity's top-left. Choose z-values intentionally, remember later Core entities can cover earlier ones, and put HUD text in UI rather than layering accidental entity labels. Update dynamic geometry from current state instead of leaving stale values on screen.
+- Create entities, UI registrations, GFX part structures and assets during scene construction; do not recreate them every `RULE` call.
+- Keep histories, effects and experiment plans bounded. Use configured sampling and limits.
+- Avoid repeated path searches every frame; recompute after movement/obstacle/goal changes or at a deliberate cadence.
+- Keep `RULE` work proportional to active game state; cache reusable calculations.
+- Never use blocking loops or `sleep` in a frame callback. Use elapsed `dt` or scheduler APIs.
+- Scene reset reconstructs runtime registrations; do not accumulate rules, buttons, tile handlers or UI items across repeated builds.
+- Avoid updating the same `Simulation` from both its installed Core rule and another rule.
 
-Animate for comprehension, not decoration. Use GFX particles sparingly for meaningful events (collision, braking skid, success); particles are visual-only and must never be treated as evidence of force, energy or physical debris. Distinguish physically computed motion (Physics body or explicitly implemented equations) from illustrative animation (for example a casino wheel spinning to present a sampled outcome). A visual may communicate a result but MUST NOT imply a physical process or measurement that the model did not calculate. Keep UI readable and ensure old status/contact displays are deliberately replaced or retained with an explicit “last event” meaning.
+## F. Compatibility
 
-## Runtime and CodeRoom compatibility
+- For standard Python/Pygame standalone, `fc.START()` owns the loop. For hosted CodeRoom execution, let the host call `FC_BOOT`, `FC_STEP`, and `FC_DRAW`; never start a nested loop.
+- For Python 2/Skulpt-targeted code use conservative syntax: no f-strings, type annotations, async syntax or unverified standard-library modules.
+- The source's compatibility intent is not a guarantee that every feature works in a specific Skulpt/Pygame host. Prefer procedural graphics and documented primitive drawing.
+- Treat audio, image loading, font rendering, transforms, JSON and host mixer extensions as optional. Check availability or allow a no-op/fallback.
+- Do not assume filesystem, network, arbitrary Pygame APIs, CodeRoom internals, DataLab packages or other external dependencies. No blanket CodeRoom Legacy/Studio feature equivalence is established by these modules.
+- Keep Physics/headless Sim independent of Pygame; use Core/GFX/UI only when a compatible rendering host exists.
 
-- Write Python 2 / Skulpt-compatible syntax for CodeRoom-targeted work: avoid f-strings, annotations, async syntax, modern-only standard-library conveniences and unsupported modules. Prefer simple functions, dictionaries, lists and `%` formatting.
-- Do not create a game loop or call `fc.START()` in hosted CodeRoom code. Let the host invoke Core lifecycle hooks. For desktop standalone examples, `fc.START()` is valid and owns the loop.
-- Do not add unnecessary dependencies. Physics and Sim can be headless, but Core/GFX/UI require a compatible Pygame surface/font/drawing subset. Verify which features are documented for desktop versus actually supported by the CodeRoom host; do not promise host compatibility for arbitrary Pygame calls, fonts, transforms, image formats or asset loading.
-- Do not assume filesystem paths, network access, image assets or arbitrary file reads are available in CodeRoom. Prefer procedural graphics and embedded configuration. Desktop asset loading is not proof of host asset support.
-- Use only public APIs. Do not import private names, access Core singleton internals or rely on undocumented slotted entity fields. `EntityBinding` is one-way and only supports pixel-space entities.
-- Respect lifecycle and reset: register scene build functions before startup; construct scene-owned entities in the build function; let Core own per-frame input/update/draw; reset model state, timers, RNG and visual effects intentionally. Do not leave stale bindings, duplicate update rules or obsolete UI entries after rebuilding.
-- Separate documented desktop functionality from confirmed CodeRoom capability. When host behavior is uncertain, choose the portable subset and label the limitation rather than assuming or silently substituting behavior.
+## G. Common generation errors and correct alternatives
 
-## Output checklist
+| Incorrect assumption | Correct alternative |
+|---|---|
+| Calling `SCENE_CHANGE`, `UI_SHOW`, `UI_REMOVE`, or `get_gfx` | Use `GOTO`/`TRANSITION`, `UI_HIDE`, `UI_RESET`, and `e.data["gfx"]` via `set_gfx`/`add_gfx`. |
+| Treating Core `solid=True` as a physics solver | Use Physics bodies and `World.step`, or implement an explicitly simplified Core rule. |
+| Giving Core entities an `angle` field | Use `frameCraftGFX.set_angle` or a custom `data` key; Core Entity slots do not include `angle`. |
+| Passing Physics y-up coordinates directly to screen y-down drawing | Use a deliberate coordinate conversion or `EntityBinding`; do not invert y twice. |
+| Using `pressed` for continuous movement or `down` for one-shot reset | Use held `down` for continuous movement and rising-edge `pressed` for one-time actions. |
+| Assuming invisible and disabled VBUTTON mean the same thing | Use `VBUTTON_SHOW` for visibility and `VBUTTON_ENABLE` for action suppression. |
+| Calling `World.add(body, name=...)` or `remove()` | Actual signature is `world.add(name, body)`; no public `remove` is defined. |
+| Calling `world.raycast(..., exclude=[body])` | `exclude` is one body object or `None`, not a list. |
+| Using `Simulation.step()` or `pause(value=True)` | Use `Simulation.update(dt)`, `single_step()`, and the documented `paused` state/experiment controls. |
+| Declaring measurements with `type/body/axis` | Use `{ "id": ..., "source": "body_id.x" }` or source `world.kinetic_energy`; `measurement` accepts only `id,source,unit`. |
+| Adding `amount` to an `increase`/`decrease` action expecting arbitrary increments | Those actions use the parameter's configured `step`; define the step in its parameter. |
+| Assuming all 2D shapes accept rotation | Circle angle is unsupported; boxes/polygons support angle, with rotation response controlled separately. |
+| Treating a GFX rectangle x/y as its center | x/y are top-left offsets after anchor; center a rectangle with negative half-size offsets. |
+| Expecting alpha fade on particles or automatic physics synchronization | Effects are visual-only and do not fade by alpha; synchronize through explicit bindings/updates. |
+| Assuming `tasks` runs SimSpec work | It is accepted by the root catalog but has no runtime behavior. |
 
-Before delivering generated content, confirm: every API and SimSpec field/action exists in the Engine Contract; coordinate conversions and anchors are consistent; model and visualization are not conflated; all controls affect the intended state; measurements have accurate meanings and units; random behavior can be reproduced when promised; reset is complete; and the selected startup path matches standalone versus host-driven execution. Do not “fix” or extend the engine as part of generated content.
+## H. Output checklist
+
+- [ ] Every used API exists and belongs to the imported module.
+- [ ] Signatures, defaults, accepted values and callback argument counts match the Engine Contract.
+- [ ] Data types, seconds/frames, speeds, pixel/grid/world coordinates and y-axis orientation are consistent.
+- [ ] Scene construction is repeatable; reset, pause and global/user state behavior is deliberate.
+- [ ] No per-frame registration/resource churn or unbounded state exists.
+- [ ] Presentation and interaction adapt to the target screen; controls are not hover-only.
+- [ ] Optional audio, JSON, asset and host features degrade safely.
+- [ ] The chosen startup path matches standalone versus host-driven runtime.
+- [ ] SimSpec uses only catalogued keys/types and correct measurement `source` strings.
+- [ ] Claims about physical realism, performance and host compatibility match documented limitations.

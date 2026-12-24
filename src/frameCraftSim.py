@@ -372,11 +372,11 @@ class ExperimentSeries(object):
         for name, value in values.items():
             simulation.set_parameter(name, value)
         simulation.seed = self._base_seed if trial['seed'] is None else trial['seed']
-        simulation._experiment_reset = True
+        self._experiment_reset = True
         try:
-            simulation.reset()
+            self.reset()
         finally:
-            simulation._experiment_reset = False
+            self._experiment_reset = False
         simulation.paused = False
         self._trial_world = simulation.world
         self._trial_start_time = simulation.world.time
@@ -864,11 +864,11 @@ class Simulation(object):
             value = self._parameter(name,binding.get())
             self.parameters[name] = value
             binding.set(value)
-        simulation._experiment_reset = True
+        self._experiment_reset = True
         try:
-            simulation.reset()
+            self.reset()
         finally:
-            simulation._experiment_reset = False
+            self._experiment_reset = False
         return self
 
     def random_float(self, low=0.0, high=1.0):

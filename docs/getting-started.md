@@ -1,6 +1,6 @@
 # Getting started
 
-Install with `python -m pip install pygame-framecraft`, or install a checkout using `python -m pip install -e .`. Core rendering requires Pygame. See [integration notes](integration/coderoom.md) for host-managed execution.
+Install with `python -m pip install pygame-framecraft`, or install a checkout using `python -m pip install -e .`. Core rendering requires Pygame. See [integration notes](integration/coderoom.md) for host-managed execution. For a first game, Core is sufficient; add GFX for procedural entity art and UI for responsive layout, text and charts. Physics and headless Sim can be used without Pygame.
 
 ```python
 import frameCraft as fc
@@ -27,4 +27,4 @@ def build(ctx):
 fc.START()
 ```
 
-For host-controlled mode use `FC_BOOT(scene)`, then call `FC_STEP(events, dt)` and `FC_DRAW(screen)` from the host loop. Consult the [Core API](api/core.md) for actual callback semantics and [architecture](architecture.md) for lifecycle details.
+For host-controlled mode use `FC_BOOT(scene)`, then call `FC_STEP(events, dt)` and `FC_DRAW(screen)` from the host loop. Do not call `START()` in a hosted program. Consult [Core API](api/core.md) for callback semantics, [GFX API](api/gfx.md) and [UI API](api/ui.md) for presentation, [architecture](architecture.md) for lifecycle, and the [AI Engine Contract](ai/engine-contract.md) plus [generation guidelines](ai/generation-guidelines.md) when generating code. The scene builder is rerun on reset; create scene-owned entities and registrations inside it.

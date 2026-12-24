@@ -11,7 +11,7 @@ world.add(sensor, "sensor"); world.add(target, "target")
 world.step(1/60)
 for event in world.sensor_events:
     print(event["type"], event["sensor"])
-hit = world.raycast((0, 0), (1, 0), max_distance=10, exclude=[sensor])
+hit = world.raycast((0, 0), (1, 0), max_distance=10, exclude=sensor)
 ```
 
 See [Physics API](../api/physics.md) for event and ray result details.

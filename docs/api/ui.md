@@ -1,33 +1,113 @@
 # UI API (`frameCraftUI`)
 
-UI is a module-level registry of text items, rendered after entity graphics. Coordinates are pixels in top-left-origin screen space, or local offsets relative to an entity center. `z` orders items low to high, stable by insertion order.
+UI provides integer-pixel layout helpers, text, charts and display compositions. Registries are module-level. Rendering requires a Pygame-compatible drawing/font API; failures in optional drawing paths are generally skipped. Screen origin is top-left, x right/y down.
 
-`UI_TEXT(name, x, y, text='', anchor='topleft', z=0, space='screen', entity=None, bind=None, fmt=None, font=None, size=18, color=(255,255,255), bg=None, border=None, border_w=1, pad=4, alpha=255, visible=True, style=None, state=None, states=None, selected=False, disabled=False, hovered=False, pressed=False)` creates or updates and returns a text item. Anchors are `topleft`, `top`, `topright`, `left`, `center`, `right`, `bottomleft`, `bottom`, `bottomright`. Colors accept RGB/RGBA-like sequences but drawing uses RGB. Font `None` selects default. Background/border are optional; alpha applies to rendered text where supported. `style`, `state`, and each `states` value must be dictionaries; supported state names are `normal`, `hover`, `pressed`, `selected`, and `disabled`. State priority is disabled, pressed, hover, selected, normal. Style resolution copies and merges item defaults → active theme → `style` → resolved state style → explicit `state`.
+## Contents
 
-Optional `style={"transition_duration": seconds}` smoothly interpolates text RGB color changes, including resolved state colors. Duration is in seconds; zero or a nonpositive/invalid value switches immediately. Existing calls need no changes: `UI_DRAW(screen, ctx)` uses `ctx.dt` when available (or zero when absent); callers may instead pass `UI_DRAW(screen, ctx, dt)`.
+- [Responsive layout](#responsive-layout)
+- [Viewport](#viewport)
+- [Text items](#text-items)
+- [Styles, states and themes](#styles-states-and-themes)
+- [Dashboard components](#dashboard-components)
+- [LineChart](#linechart)
+- [Drawing and lifecycle](#drawing-and-lifecycle)
+- [Virtual buttons](#virtual-buttons)
 
-Supported optional text-style keys are `font`, `size`, `color`, `bg`, `border`, `border_w`, `pad`, and `alpha`, plus `transition_duration`, `bg_alpha`, `radius`, `shadow`, `bevel`, `inset`, `gradient_h`, `gradient_v`, and `glow`. Effects are opt-in. Effect bounds are capped: gradients use at most 32 strips per box, radius at most 64 pixels and half the box dimensions, glow at most three contours, and the effect cache at 48 entries. `bg_alpha` is 0–255; an RGBA `bg` alpha takes precedence. Transparency depends on renderer support and falls back to opaque otherwise. No additional ranges are imposed on other style values by this API.
+## Responsive layout
 
-`UI_THEME(style)` sets a copied global default style for subsequently resolved text items; `UI_THEME()` returns a copy of the active style. Merge precedence remains item defaults, active theme, per-item `style`, resolved state, then explicit `state`. `UI_THEME_PRESET("dark")` and `UI_THEME_PRESET("light")` select the supplied presets. `UI_THEME_REGISTER(name, style)` stores a copied custom theme; a registered theme can be selected with `UI_THEME_PRESET(name)`. Unknown preset names and invalid registration arguments raise `ValueError`. To clear the active theme use `UI_THEME({})`. Theme changes affect resolution at draw time and do not mutate local styles; scene builders should select/reset their theme explicitly to prevent global theme leakage.
+Rectangles use `(x,y,width,height)` integer tuples. Width and height must be nonnegative; negative sizes and booleans are rejected. The allocator mutates its remaining rectangle.
 
-Dashboard/bar public signatures are `Panel(name, rect, entity, title=None, style=None, z=0)`, `Metric(name, rect, label, bind, style=None, fmt=None, z=0)`, `Status(name, rect, bind, style=None, fmt=None, z=0)`, `Legend(name, rect, entity, entries, style=None, z=0)`, `BarAxis(minimum, maximum, unit="")`, and `ProgressBar(name, rect, entity, value, axis, style=None, z=0)`. Panel styles: `bg`, `border`, `border_w`, `pad`, `size`, `color`. Metric: `label_size`, `label_color`, `value_offset`, `size`, `color`. Status: `size`, `color`, `bg`, `border`, `border_w`, `pad`. Legend: `size`, `color`. ProgressBar: `bg`, `border`, `border_w`, `color`. Rectangles use integer pixel coordinates and nonnegative dimensions; dashboard composition rectangles and progress bars require positive width and height. `BarAxis` bounds must be numeric and ordered; its effective range includes zero, and an all-zero range becomes `[-1, 1]`. ProgressBar values must convert to float and its axis must be a `BarAxis`. These helpers create display/text composition only, not hit regions. These signatures and keys describe the supported generation contract; this section is not a minimal standalone example.
+| API | Signature | Return / behavior |
+|---|---|---|
+| `Layout` | `Layout(width,height,padding=0)` | New allocator; all values nonnegative integers. Padding is clamped to half dimensions. |
+| `remaining` | `remaining(self)` | Current remaining rect. |
+| `is_portrait` | `is_portrait(self)` | `height > width`. |
+| `top/bottom/left/right` | `top(self,size)`, `bottom(self,size)`, `left(self,size)`, `right(self,size)` | Consumes and returns strip rect. `size` is nonnegative integer pixels or integer percentage string from `"0%"` to `"100%"`. |
+| `Row` | `Row(rect,count,gap=0,weights=None)` | Horizontal cells; positive count, nonnegative gap, optional positive integer weights matching count. |
+| `Column` | `Column(rect,count,gap=0,weights=None)` | Vertical cells; same validation. |
+| `Grid` | `Grid(rect,cols,rows,gap=0)` | Row-major equal cells. |
+| `Inset` | `Inset(rect,padding)` | Inner rect; padding clamped to half width/height. |
+| `Anchor` | `Anchor(rect,width,height,anchor="center")` | Rect clamped to container and positioned at named anchor. |
+| `Wrap` | `Wrap(rect,count,min_width,row_height,gap=0)` | Row-major wrapped cell list; insufficient height raises `ValueError`. |
 
-The adaptive layout example demonstrates the dark and light presets by changing `THEME` in `examples/adaptive_layout/main.py`. Its scene setup clears registered UI items before applying the selected theme.
+Anchor values: `topleft`, `top`, `topright`, `left`, `center`, `right`, `bottomleft`, `bottom`, `bottomright`. Use these helpers against the actual window size; returned rect can be passed directly to `frameCraft.VBUTTON`.
 
-Binding may be `None`, a string key looked up in `ctx.vars`, callable receiving `ctx`, or convenience tuple `('var', key)` / `('entity', name, attribute)`. `fmt` may be `None`, a format string containing `{v}`, or callable accepting value. `UI_SHOW(name, visible=True)` toggles visibility; `UI_REMOVE(name)` removes an item; `UI_RESET()` clears all registered items; `UI_DRAW(screen, ctx[, dt])` draws the registry. Missing binding targets are handled as unavailable and empty text is skipped.
+## Viewport
 
-The registry is independent of Core context and should be rebuilt/updated for scene changes; Core reset hooks may clear it. UI can display `ctx.vars` populated by Core rules or Sim, but does not mutate simulation state. Requires a Pygame-compatible font and drawing API; rendering failures are generally skipped safely.
+`Viewport(rect,world)` expects two `(x,y,w,h)` integer rectangles and positive world width/height. It preserves aspect ratio and centers content within `rect`.
 
-## Layout-backed virtual buttons (AP 01.14)
+| Method | Signature | Return |
+|---|---|---|
+| `to_screen` | `to_screen(self,x,y)` | Screen-coordinate pair. |
+| `to_world` | `to_world(self,x,y)` | World-coordinate pair. |
+| `contains` | `contains(self,px,py)` | Boolean; content bounds are half-open. |
 
-`frameCraft.VBUTTON(name, action, rect, label="", visible=True, style=None)` accepts a rectangle returned by `frameCraftUI.Layout`, `Anchor`, `Row`, `Column`, `Grid`, `Wrap`, or `Inset` directly; Core converts its four pixel values to the same rectangle used for drawing and pointer hit-testing. Build buttons once during scene setup (including after a scene reset), rather than once per frame. `FC_RESET` clears the button registry before rebuilding; it does not append another copy to the old scene.
+## Text items
 
-Visibility and interaction are distinct: `VBUTTON_SHOW(name, visible=True)` controls drawing and pointer interaction. A hidden button does not block a keyboard binding for its action. `VBUTTON_ENABLE(name, enabled=True)` controls whether the button can contribute its action; disabling it suppresses that action from both pointer and keyboard bindings, so shared keyboard shortcuts must also respect this state. Disabled buttons remain visible, allowing the caller to render a disabled appearance via the existing button `style`; there is no automatic disabled color. Both setters return the matching button, or `None` if the name is not registered. Existing VBUTTON signatures and style keys remain unchanged. Core hit-tests and draws with the same Pygame rectangle; renderer visuals and host-specific input behavior require a Pygame-compatible runtime.
+```python
+UI_TEXT(name, x, y, text="", anchor="topleft", z=0, space="screen", entity=None,
+        bind=None, fmt=None, font=None, size=18, color=(255,255,255),
+        bg=None, border=None, border_w=1, pad=4, alpha=255, visible=True,
+        style=None, state=None, states=None, selected=False, disabled=False,
+        hovered=False, pressed=False)
+```
 
-## Shared-scale bars (AP 01.13)
+Creates or updates and returns a `TextItem`. `space` is `screen` or `entity`; entity-space coordinates are offsets from the named entity center. Anchors are the nine values listed above. `bind` may be `None`, a `ctx.vars` key string, callable receiving `ctx`, `("var",key)`, or `("entity",name,attribute)`. `fmt` may be `None`, a string containing `{v}`, or callable receiving the resolved value. Empty/whitespace text is not drawn.
 
-`BarAxis(minimum, maximum, unit="")` creates a reusable horizontal numeric scale. Its effective bounds always include zero; a zero-only range expands to `[-1, 1]`. `position(value, rect)` maps and clamps a numeric value to the rectangle's horizontal pixel coordinate, and `zero(rect)` returns the zero coordinate. `unit` is descriptive metadata for callers and is not automatically rendered. `ProgressBar(name, rect, entity, value, axis, style=None, z=0)` draws a background and a fill from zero toward the value using that axis; negative values fill left from zero, positive values right. Values outside the scale clamp at its endpoints. Pass the same `BarAxis` instance to every comparable bar (for example target and actual) so both use identical bounds and units. Style accepts `bg`, `border`, `border_w`, and `color`. Rectangles must have positive dimensions; invalid axis bounds, nonnumeric values, or a non-`BarAxis` axis raise `ValueError`. These are static GFX compositions: build/update them during scene setup, and no input or hit region is registered. Display rendering remains dependent on the host's Pygame-compatible renderer.
+`UI_HIDE(name,visible=False)` changes visibility if item exists. There are no public `UI_SHOW` or `UI_REMOVE` functions in this module.
 
-## Dashboard composition (AP 01.12)
+## Styles, states and themes
 
-Dashboard helpers compose existing APIs; they do not register input or create clickable areas. Rectangles are pixel tuples `(x, y, width, height)` in top-left screen coordinates. `Panel(name, rect, entity, title=None, style=None, z=0)` adds one `frameCraftGFX.P_RECT` background to the entity and optionally registers a title with `UI_TEXT`. Panel style accepts `bg`, `border`, `border_w`, `pad`, `size`, and `color`. `Metric(name, rect, label, bind, style=None, fmt=None, z=0)` registers a static label and a value using the existing `UI_TEXT` binding/format behavior. `Status(name, rect, bind, style=None, fmt=None, z=0)` registers one bound UI text; supported style keys are `size`, `color`, `bg`, `border`, `border_w`, and `pad`. `Legend(name, rect, entity, entries, style=None, z=0)` takes `(label, color)` pairs, draws GFX swatches on the entity, and registers labels as UI text; legend style accepts `size` and `color`. All dashboard rectangles must have positive width and height; malformed geometry/entries raise `ValueError`. Scene builders should call these helpers during setup, not per frame. Since the existing renderer draws UI after virtual buttons, helper text may visually overlay buttons if callers deliberately place it there; the helpers themselves define no hit regions, so keep panel/text rectangles clear of button rectangles. Rendering order and actual renderer visuals require a Pygame-compatible host.
+The base style keys are `font`, `size`, `color`, `bg`, `border`, `border_w`, `pad`, `alpha`. Optional visual-effect keys: `transition_duration`, `bg_alpha`, `radius`, `shadow`, `bevel`, `inset`, `gradient_h`, `gradient_v`, `glow`. Effects are opt-in. Effect rendering is bounded: gradients at most 32 strips, radius at most 64 and half box dimensions, glow up to three outlines, cached surfaces up to 48 entries. Alpha may fall back to opaque when host surfaces do not support per-pixel alpha.
+
+State names: `normal`, `hover`, `pressed`, `selected`, `disabled`. State resolution priority: disabled > pressed > hover > selected > normal. Style merge precedence is item defaults → active theme → `style` → selected entry in `states` → explicit `state` override. Dictionaries are copied.
+
+| API | Signature | Return / behavior |
+|---|---|---|
+| `UI_THEME` | `UI_THEME(style=None)` | No argument returns copy of current theme; Dict argument replaces and returns a copy. |
+| `UI_THEME_REGISTER` | `UI_THEME_REGISTER(name,style)` | Registers copied named theme and returns copy. |
+| `UI_THEME_PRESET` | `UI_THEME_PRESET(name)` | Applies `dark`, `light`, or registered theme; unknown name raises `ValueError`. |
+
+`dark` and `light` are built-in presets. Theme is global to the UI module and persists across Core scene reset; select it intentionally in each scene builder. `transition_duration` is seconds and interpolates RGB when resolved target color changes; nonpositive duration applies immediately. `UI_DRAW(screen,ctx,dt=None)` uses `ctx.dt` if `dt` omitted.
+
+## Dashboard components
+
+All component rects are screen-pixel `(x,y,w,h)` and must have positive dimensions unless noted. They create presentation only, not pointer hit targets.
+
+| API | Signature | Return / notes |
+|---|---|---|
+| `Panel` | `Panel(name,rect,entity,title=None,style=None,z=0)` | GFX background parts; optional title `UI_TEXT`. Style keys `bg,border,border_w,pad,size,color`. Sets `entity.data["gfx_screen_space"]`. |
+| `Metric` | `Metric(name,rect,label,bind,style=None,fmt=None,z=0)` | Returns bound value text item; label is separate. Style `label_size,label_color,value_offset,size,color`. |
+| `Status` | `Status(name,rect,bind,style=None,fmt=None,z=0)` | Returns text item. Style `size,color,bg,border,border_w,pad`. |
+| `Legend` | `Legend(name,rect,entity,entries,style=None,z=0)` | Returns GFX swatch parts; entries are `(label,color)` pairs. Style `size,color`. |
+| `ProgressBar` | `ProgressBar(name,rect,entity,value,axis,style=None,z=0)` | Returns GFX parts; axis must be `BarAxis`; style `bg,border,border_w,color`. |
+| `BarAxis` | `BarAxis(minimum,maximum,unit="")` | Shared numeric scale. Bounds numeric and ordered; effective range includes zero; all-zero becomes `[-1,1]`. |
+| `position` | `position(self,value,rect)` | Clamped rounded x coordinate. |
+| `zero` | `zero(self,rect)` | x coordinate of zero. |
+
+Dashboard functions that receive an entity mutate its GFX description. Call them during setup or when data changes, not on every draw.
+
+## LineChart
+
+`LineChart(name,rect,title="",unit="",limit=200,minimum=None,maximum=None,style=None,z=0)` registers a screen-space chart. Limit is a positive integer; numeric bounds are finite and minimum must be less than maximum. Charts draw in insertion order after all text items, regardless of equal-z ordering; z is used to order charts among charts and text among text.
+
+| Method | Signature | Return / behavior |
+|---|---|---|
+| `add` | `add(self,x,y,series="value")` | `self`; append finite point, retain at most limit. |
+| `set_points` | `set_points(self,points,series="value")` | `self`; replace with validated coordinate pairs, retain latest limit. |
+| `set_color` | `set_color(self,series,color)` | `self`; RGB sequence, first three integer channels 0–255. |
+| `get_points` | `get_points(self,series="value")` | Copy of point list. |
+| `set_rect` | `set_rect(self,rect)` | `self`; rect is four integers, nonnegative dimensions. |
+| `clear` | `clear(self,series=None)` | `self`; clear one or all series. |
+| `show` | `show(self,visible=True)` | `self`; set visible. |
+| `remove` | `remove(self)` | Removes chart from registry. |
+
+Chart style includes `line_width,font_size,title_size,padding,grid,legend`, colors (`bg,border,grid_color,text_color,axis_color,zero_color`) and `font`. Histories should be bounded with `limit`.
+
+## Drawing and lifecycle
+
+`UI_RESET()` clears text and chart registries and draw order; it does not clear registered themes or active theme. `UI_DRAW(screen,ctx,dt=None)` draws visible text and charts in their separate ascending-z passes; text is drawn first, then charts. Registration order is stable within each pass. Core invokes UI reset during scene rebuild and draws UI after scene graphics and virtual buttons.
+
+## Virtual buttons
+
+Virtual buttons belong to `frameCraft`, not this module. Layout helper results can be passed as `fc.VBUTTON(...,rect,...)`. Use the same calculated rectangle for adjacent UI labels; `VBUTTON_SHOW` controls visibility/pointer input, while `VBUTTON_ENABLE` disables the shared action from both pointer and keyboard. UI elements do not create hit regions.

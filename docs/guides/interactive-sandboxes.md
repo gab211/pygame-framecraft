@@ -7,7 +7,7 @@ import frameCraftSim as sim
 spec = {"schemaVersion":"0.1", "objects":[
     {"id":"ball", "type":"circle", "position":[0,2], "radius":0.3}],
     "controls":[], "measurements":[
-        {"id":"height", "type":"position", "body":"ball", "axis":"y"}]}
+        {"id":"height", "source":"ball.y", "unit":"m"}]}
 model = sim.Simulation(spec)
 model.update(1/60)
 print(model.measure())
