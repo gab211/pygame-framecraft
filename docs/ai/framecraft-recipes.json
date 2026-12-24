@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "recipes": [
+    {
+      "id": "arcade",
+      "title": "Arcade Game",
+      "description": "Build a real-time arcade loop with player movement, overlap scoring, and a compact HUD.",
+      "file": "docs/ai/recipes/arcade.md",
+      "topics": ["core", "games", "graphics", "ui"]
+    },
+    {
+      "id": "platformer",
+      "title": "Platformer",
+      "description": "Create a tile-based platform game with collision and the built-in player controller.",
+      "file": "docs/ai/recipes/platformer.md",
+      "topics": ["core", "games", "tilemaps", "graphics", "ui"]
+    },
+    {
+      "id": "physics-lab",
+      "title": "Physics Lab",
+      "description": "Run a headless fixed-step rigid-body experiment and inspect energy and motion.",
+      "file": "docs/ai/recipes/physics-lab.md",
+      "topics": ["physics"]
+    },
+    {
+      "id": "agent-simulation",
+      "title": "Agent Simulation",
+      "description": "Coordinate a small autonomous population using documented movement helpers.",
+      "file": "docs/ai/recipes/agent-simulation.md",
+      "topics": ["core", "games", "navigation", "graphics", "ui"]
+    },
+    {
+      "id": "discrete-simulation",
+      "title": "Discrete Simulation",
+      "description": "Update a finite grid process synchronously with explicit previous and next states.",
+      "file": "docs/ai/recipes/discrete-simulation.md",
+      "topics": ["core", "simulation", "ui"]
+    },
+    {
+      "id": "dashboard",
+      "title": "Dashboard",
+      "description": "Present live model values and bounded measurement history with UI components.",
+      "file": "docs/ai/recipes/dashboard.md",
+      "topics": ["core", "ui", "simulation"]
+    },
+    {
+      "id": "visualization",
+      "title": "Visualization",
+      "description": "Render a computed signal with procedural lines and a bounded line chart.",
+      "file": "docs/ai/recipes/visualization.md",
+      "topics": ["core", "graphics", "ui", "simulation"]
+    },
+    {
+      "id": "experiment",
+      "title": "Experiment",
+      "description": "Sweep a SimSpec parameter over repeatable trials and compare declared measurements.",
+      "file": "docs/ai/recipes/experiment.md",
+      "topics": ["physics", "simulation", "experiments"]
+    }
+  ]
+}
