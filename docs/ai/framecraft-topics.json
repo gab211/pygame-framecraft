@@ -1,0 +1,438 @@
+{
+  "schemaVersion": 1,
+  "name": "frameCraft",
+  "documents": {
+    "capabilities": "docs/ai/framecraft-capabilities.md",
+    "engineContract": "docs/ai/engine-contract.md",
+    "guidelines": "docs/ai/generation-guidelines.md"
+  },
+  "topics": {
+    "core": {
+      "title": "Core and application lifecycle",
+      "description": "Application setup, scenes, lifecycle, context and update rules.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "01. Runtime and compatibility"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "02. Imports and module responsibilities"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "03. Application lifecycle and entry points"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "FrameCraftContext \u2013 Public Runtime Access"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "04. Scenes, reset, pause and global state"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "07. Rules, timers and scheduling"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "30. Update and rendering order"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Configuration and lifecycle"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Scenes, state and pause"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Rules, timers and scheduling"
+        }
+      ],
+      "related": [
+        "games",
+        "graphics",
+        "ui"
+      ]
+    },
+    "graphics": {
+      "title": "Graphics and visual effects",
+      "description": "Procedural drawing, reusable graphics, transformations, backgrounds and visual effects.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "09. Graphics primitives and entity graphics"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "10. Procedural graphics generators"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "13. Backgrounds, particles and trails"
+        },
+        {
+          "file": "docs/api/gfx.md",
+          "heading": "Parts and rendering"
+        },
+        {
+          "file": "docs/api/gfx.md",
+          "heading": "Attach and transform entity graphics"
+        },
+        {
+          "file": "docs/api/gfx.md",
+          "heading": "Procedural generators"
+        },
+        {
+          "file": "docs/api/gfx.md",
+          "heading": "Particles and emitters"
+        },
+        {
+          "file": "docs/api/gfx.md",
+          "heading": "Trails"
+        },
+        {
+          "file": "docs/api/gfx.md",
+          "heading": "Background drawing helpers"
+        }
+      ],
+      "related": [
+        "animation",
+        "ui",
+        "games"
+      ]
+    },
+    "animation": {
+      "title": "Animation and transitions",
+      "description": "Entity, sprite and graphics animation, easing, and scene transition effects.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "11. Transformations and animation"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "28. Scene transitions and screen effects"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Animation and behaviors"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Transitions"
+        },
+        {
+          "file": "docs/api/gfx.md",
+          "heading": "Attach and transform entity graphics"
+        }
+      ],
+      "related": [
+        "graphics",
+        "games",
+        "ui"
+      ]
+    },
+    "ui": {
+      "title": "User interface and dashboards",
+      "description": "Text, responsive layouts, themes, widget states, effects, dashboards and charts.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "14. Responsive layout and viewport"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "15. UI text, styles, states and themes"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "16. Dashboard components and charts"
+        },
+        {
+          "file": "docs/api/ui.md",
+          "heading": "Responsive layout"
+        },
+        {
+          "file": "docs/api/ui.md",
+          "heading": "Viewport"
+        },
+        {
+          "file": "docs/api/ui.md",
+          "heading": "Text items"
+        },
+        {
+          "file": "docs/api/ui.md",
+          "heading": "Styles, states and themes"
+        },
+        {
+          "file": "docs/api/ui.md",
+          "heading": "Dashboard components"
+        },
+        {
+          "file": "docs/api/ui.md",
+          "heading": "LineChart"
+        },
+        {
+          "file": "docs/api/ui.md",
+          "heading": "Drawing and lifecycle"
+        }
+      ],
+      "related": [
+        "core",
+        "graphics",
+        "simulation"
+      ]
+    },
+    "games": {
+      "title": "Game mechanics",
+      "description": "Entities, input, movement, collisions, camera and general gameplay systems.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "05. Entities, properties and lifecycle"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "06. Input, actions and virtual buttons"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "08. Movement, collisions and zones"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "12. Camera and coordinate systems"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Entities"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Input and virtual buttons"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Movement, collisions and zones"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Camera"
+        }
+      ],
+      "related": [
+        "core",
+        "tilemaps",
+        "navigation",
+        "animation"
+      ]
+    },
+    "tilemaps": {
+      "title": "Tilemaps and platformers",
+      "description": "Boards, grids, tilemaps, tile collisions, interactions and platformer mechanics.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "17. Grid and tilemaps"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "18. Tile collision and platformer"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "21. Tile interactions"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Boards and tilemaps"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Tile collision and platformer"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Tile interactions"
+        }
+      ],
+      "related": [
+        "games",
+        "navigation"
+      ]
+    },
+    "navigation": {
+      "title": "Navigation and pathfinding",
+      "description": "Pathfinding, visibility, navigation behavior, path following and spatial queries.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "19. Navigation, visibility and spatial queries"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "20. Movement behaviors and AI"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Navigation and spatial queries"
+        }
+      ],
+      "related": [
+        "games",
+        "tilemaps"
+      ]
+    },
+    "physics": {
+      "title": "Physics",
+      "description": "Bodies, shapes, worlds, forces, contacts, sensors, raycasts and coordinate constraints.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "22. Physics"
+        },
+        {
+          "file": "docs/api/physics.md",
+          "heading": "Validation helpers"
+        },
+        {
+          "file": "docs/api/physics.md",
+          "heading": "Bodies"
+        },
+        {
+          "file": "docs/api/physics.md",
+          "heading": "Forces"
+        },
+        {
+          "file": "docs/api/physics.md",
+          "heading": "Contacts and geometry"
+        },
+        {
+          "file": "docs/api/physics.md",
+          "heading": "World"
+        },
+        {
+          "file": "docs/api/physics.md",
+          "heading": "Core binding"
+        },
+        {
+          "file": "docs/api/physics.md",
+          "heading": "Limitations"
+        }
+      ],
+      "related": [
+        "games",
+        "simulation"
+      ]
+    },
+    "simulation": {
+      "title": "Simulation",
+      "description": "SimSpec models, schema validation, supported actions/events, lifecycle and model limits.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "23. Simulation and SimSpec"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "SimSpec validation"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "Simulation lifecycle"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "Actions, events and random values"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "Core installation and charts"
+        }
+      ],
+      "related": [
+        "physics",
+        "experiments",
+        "ui"
+      ]
+    },
+    "experiments": {
+      "title": "Experiments and parameter studies",
+      "description": "Parameter bindings, configuration, experiment series, measurements, history and statistics.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "24. Parameter binding"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "25. Measurements, history and statistics"
+        },
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "26. Experiment series"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "Parameters and bindings"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "Measurements and history"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "Statistics"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "ExperimentSeries"
+        }
+      ],
+      "related": [
+        "simulation",
+        "datalab"
+      ]
+    },
+    "audio": {
+      "title": "Audio",
+      "description": "Audio capabilities, sounds, sequences, volume, profiles and host-dependent limitations.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "29. Audio, sound presets and sound sequences"
+        },
+        {
+          "file": "docs/api/core.md",
+          "heading": "Audio"
+        }
+      ],
+      "related": [
+        "core"
+      ]
+    },
+    "datalab": {
+      "title": "External DataLab integration",
+      "description": "DataLab is host-provided; available integration depends on the external host and is not a frameCraft library API.",
+      "sections": [
+        {
+          "file": "docs/ai/engine-contract.md",
+          "heading": "27. Optional DataLab integration"
+        },
+        {
+          "file": "docs/api/sim.md",
+          "heading": "Optional configuration integration"
+        }
+      ],
+      "related": [
+        "simulation",
+        "experiments"
+      ],
+      "hostProvided": true
+    }
+  }
+}
