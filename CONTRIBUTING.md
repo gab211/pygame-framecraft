@@ -8,7 +8,7 @@ The copies shipped with CodeRoom are generated from released versions and should
 
 ## Runtime source files
 
-The runtime consists of five modules:
+The runtime consists of six modules:
 
 ```text
 src/frameCraft.py

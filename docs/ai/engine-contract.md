@@ -18,6 +18,7 @@ import frameCraftGFX as gfx
 import frameCraftUI as ui
 import frameCraftPhysics as ph
 import frameCraftSim as sim
+from frameCraftAgent import AgentEnvironment, AgentComparison
 ```
 
 | Module | Responsibility | Runtime dependency |
@@ -27,6 +28,7 @@ import frameCraftSim as sim
 | `frameCraftUI` | Layout, text, charts, dashboard compositions | Pygame-compatible drawing/font for render |
 | `frameCraftPhysics` | Independent 2D fixed-step physics | Python `math` only |
 | `frameCraftSim` | SimSpec, Physics orchestration, measurements, experiments | Headless model works without Pygame; `install()` imports Core/GFX/UI |
+| `frameCraftAgent` | Bounded adapter and reproducible comparison of local controller callables | Headless model operations; wraps `frameCraftSim.Simulation` |
 
 ## 03. Application lifecycle and entry points
 
@@ -209,7 +211,13 @@ Object types only `circle`, `box`, `polygon`; valid geometry combinations follow
 
 ## 27. Optional DataLab integration
 
-`Simulation.bind_configuration(dict)` provides a generic adapter point for `ParameterBinding`. No DataLab import or required host service is provided by these five modules. Do not assume a DataLab package or host service.
+`Simulation.bind_configuration(dict)` provides a generic adapter point for `ParameterBinding`. No DataLab import or required host service is provided by the library modules. Do not assume a DataLab package or host service.
+
+## 27A. Optional agent environments and comparisons
+
+`frameCraftAgent` is an optional sixth module. `AgentEnvironment(simulation, actions, observations=None, metrics=None)` exposes only declared actions and selected scalar fields returned by `Simulation.measure()`. `reset(seed=None)` resets and pauses; `step(action,ticks=1,reason=None)` and `advance(ticks,until=None)` execute bounded fixed ticks and return observations. `run_info()` records seed, executed agent ticks and copied start parameters. `configure_evaluation(goal=None,failure=None,evaluate=None,max_ticks=None)` sets completion and scoring callbacks; `configure_metrics(metadata)` describes allowed metrics. `configure_trace(enabled=True,limit=500)` enables bounded decision snapshots accessible through `trace()`, `trace_info()` and `clear_trace()`.
+
+`AgentComparison(environment)` registers callables with `add(name,strategy)` and runs them sequentially using `run(seeds,max_ticks,decision_ticks)`. Strategies receive copied observations and return an allowed action name or `{'action': name, 'reason': text}`. The comparison returns result rows; traces remain on the environment and are not embedded in those rows. This adapter does not replace `ExperimentSeries`, does not expose arbitrary model attributes, and rejects adapter-controlled mutation during an active ExperimentSeries. See [Agent API](../api/agent.md) for exact signatures and limitations.
 
 ## 28. Scene transitions and screen effects
 

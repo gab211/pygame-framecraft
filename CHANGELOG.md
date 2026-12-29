@@ -6,6 +6,26 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
+### Added
+
+- Optional `frameCraftAgent` module with `AgentEnvironment` for explicitly selected scalar observations and metrics and an allowlist of declared actions.
+- Controlled single/multiple simulation ticks, bounded fast-forward, seeded resets, reproducible run metadata, goal/failure/timeout/stopped states and optional numeric scoring.
+- Metric metadata and bounded decision traces with optional reasons, before/after observations and measurements.
+- `AgentComparison` for sequential strategy comparisons with shared seeds, starting parameters and tick budgets, plus copied results and numeric summaries.
+- Smart Home AI Lab for reproducible energy/comfort comparisons and Traffic AI Lab for seeded fixed-versus-adaptive signal strategies.
+- Agent API documentation, AI recipes for smart-home experiments and traffic agents, and updated machine-readable AI routing/catalogs.
+
+### Fixed
+
+- Corrected `ExperimentSeries._prepare_trial()` to set the experiment-reset marker on the simulation while resetting each trial, allowing repeated seeded trials to complete and restoring the original seed afterward.
+
+### Compatibility
+
+- Agent and simulation model APIs are renderer-free; visual execution still requires a compatible Pygame host. CodeRoom Studio/Skulpt and external WebMCP integration have not been verified by this release preparation.
+- `frameCraftAgent` is optional and does not replace `ExperimentSeries`; use the latter for parameterized simulation trials and `AgentComparison` for callable controller policies.
+
 ## [1.2.0] - 2026-12-24
 
 ### Added

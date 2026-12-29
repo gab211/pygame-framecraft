@@ -56,6 +56,20 @@
       "description": "Sweep a SimSpec parameter over repeatable trials and compare declared measurements.",
       "file": "docs/ai/recipes/experiment.md",
       "topics": ["physics", "simulation", "experiments"]
+    },
+    {
+      "id": "smart-home-experiment",
+      "title": "Smart Home Parameter Experiment",
+      "description": "Compare heating energy and comfort under reproducible thermal-model settings.",
+      "file": "docs/ai/recipes/smart-home-experiment.md",
+      "topics": ["simulation", "experiments", "ui"]
+    },
+    {
+      "id": "traffic-agent",
+      "title": "Traffic Agent Comparison",
+      "description": "Build a locally controlled traffic agent and compare fixed and adaptive strategies with shared seeds.",
+      "file": "docs/ai/recipes/traffic-agent.md",
+      "topics": ["simulation", "experiments", "ui"]
     }
   ]
 }

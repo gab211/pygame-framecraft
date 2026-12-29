@@ -7,6 +7,16 @@
     "guidelines": "docs/ai/generation-guidelines.md"
   },
   "topics": {
+    "agents": {
+      "title": "Agent environments and strategy comparisons",
+      "description": "Optional frameCraftAgent: bounded actions, scalar observations/metrics, evaluation, traces and reproducible strategy comparisons.",
+      "sections": [
+        {"file": "docs/api/agent.md", "heading": "AgentEnvironment"},
+        {"file": "docs/api/agent.md", "heading": "AgentComparison"},
+        {"file": "docs/ai/recipes/traffic-agent.md", "heading": "Traffic Agent and Strategy Comparison"}
+      ],
+      "related": ["simulation", "experiments", "ui"]
+    },
     "core": {
       "title": "Core and application lifecycle",
       "description": "Application setup, scenes, lifecycle, context and update rules.",
@@ -396,7 +406,8 @@
       "related": [
         "simulation",
         "datalab"
-      ]
+      ],
+      "recipes": ["docs/ai/recipes/smart-home-experiment.md"]
     },
     "audio": {
       "title": "Audio",

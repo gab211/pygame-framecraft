@@ -9,6 +9,7 @@
 | `frameCraftUI` | Layout, viewport mapping, text registry, styles/themes, dashboard components and charts | Screen-space presentation; UI does not create interaction hit regions. |
 | `frameCraftPhysics` | Bodies, forces, fixed-step world, contacts, sensors and raycasts | Independent y-up world; SI units recommended, not enforced. |
 | `frameCraftSim` | Closed SimSpec 0.1 validation, Physics orchestration, bindings, measurements, history/statistics and experiment trials | Headless model path; `install()` crosses into Core/GFX/UI. |
+| `frameCraftAgent` | Optional agent adapter for selected scalar observations/metrics, declared actions, bounded ticks, evaluation, traces and strategy comparison | Uses an existing `frameCraftSim.Simulation`; does not replace `ExperimentSeries` or provide an AI service. |
 
 Core, GFX and UI rely on compatible Pygame behavior for rendering. Physics and headless Sim do not import Pygame. Host integrations may provide only a subset; desktop behavior does not prove Skulpt/CodeRoom support.
 
@@ -35,4 +36,4 @@ Core uses screen pixel coordinates with origin top-left and y downward. Pixel En
 
 Core owns the active scene context and its entities/rules/input. GFX owns module-level effect state and entity GFX data; UI owns module-level item/chart/theme registries. Core reset clears scene UI and effects through available integration hooks, resets scene runtime and reconstructs registrations. UI theme state is global and should be selected per scene. Sim reset rebuilds its Physics world, RNG, variables, event/timer state, history and statistics, then refreshes bindings. Physics world state is independent unless the application explicitly calls `reset_events` or reconstructs bodies/world.
 
-For signatures and return contracts see [Core](api/core.md), [GFX](api/gfx.md), [UI](api/ui.md), [Physics](api/physics.md) and [Sim](api/sim.md). AI-oriented standalone references: [Engine Contract](ai/engine-contract.md) and [Generation Guidelines](ai/generation-guidelines.md).
+For signatures and return contracts see [Core](api/core.md), [GFX](api/gfx.md), [UI](api/ui.md), [Physics](api/physics.md), [Sim](api/sim.md) and [Agent](api/agent.md). AI-oriented standalone references: [Engine Contract](ai/engine-contract.md) and [Generation Guidelines](ai/generation-guidelines.md).

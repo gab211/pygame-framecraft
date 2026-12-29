@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`framecraft-topics.json` is a compact routing map into the existing frameCraft documentation. It references source sections rather than duplicating API descriptions.
+`framecraft-topics.json` is a compact routing map into the existing frameCraft documentation, including the optional `frameCraftAgent` API and its controller recipe. It references source sections rather than duplicating API descriptions.
 
 ## Format
 

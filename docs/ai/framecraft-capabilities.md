@@ -28,6 +28,7 @@ These are capability-based patterns, not claims of specialized genre systems. Fo
 | `frameCraftUI` | Responsive layout/viewport, text binding and styles/states/themes, dashboard components, line charts. | You need HUD, controls layout, or data presentation; hit-tested virtual buttons remain Core APIs. |
 | `frameCraftPhysics` | Pygame-independent 2D bodies, fixed-step worlds, forces, contacts/sensors, raycasts, one-way entity binding. | Physical body interactions are part of the model. |
 | `frameCraftSim` | Validated SimSpec, Physics orchestration, actions/events, parameters, measurements/history/statistics, experiment series, optional Core installation. | The model fits its closed declarative schema and benefits from repeatable parameterized trials. |
+| `frameCraftAgent` | Optional adapter for a `frameCraftSim.Simulation`: explicitly allowed actions, scalar observations/metrics, bounded ticks, run metadata, evaluation, traces and seeded strategy comparisons. | You need local controller decisions and comparable agent trials; it does not supply an AI service or replace parameter sweeps. |
 
 ## 4. Architecture selection
 
@@ -64,6 +65,7 @@ Names below are public APIs; use the module shown. This is a routing index, not 
 | Physical bodies, worlds, forces, interactions | `frameCraftPhysics` | `Body`, `Circle`, `Box`, `Polygon`, `World`, `Spring`, `PairGravity`, `apply_force`, `apply_impulse`, `raycast`, `contact_info`, `sensor_events`, `EntityBinding` |
 | Declarative simulations and parameter binding | `frameCraftSim` | `Simulation`, `validate`, `load_json`, `Simulation.update`, `Simulation.single_step`, `ParameterBinding`, `bind_configuration` |
 | Experiment series and measurements | `frameCraftSim` | `ExperimentSeries`, `add`, `sweep`, `repeat`, `run`, `measure`, `configure_history`, `series`, `points`, `summary`, `Statistics` |
+| Bounded agent runs and strategy comparison | `frameCraftAgent` | `AgentEnvironment`, `reset`, `observe`, `action`, `step`, `advance`, `run_info`, `configure_evaluation`, `configure_metrics`, `configure_trace`, `trace`, `result`; `AgentComparison`, `add`, `run`, `results`, `summary`, `clear` |
 
 ## 6. Documentation routing
 
@@ -76,6 +78,7 @@ Names below are public APIs; use the module shown. This is a routing index, not 
 | Layout, UI, themes, dashboard components and charts | `docs/api/ui.md` |
 | Physics bodies, forces, world, binding and limitations | `docs/api/physics.md` |
 | SimSpec, parameters, measurements and experiments | `docs/api/sim.md` |
+| Agent environment and strategy comparison | `docs/api/agent.md` |
 
 ## 7. Important constraints
 
@@ -85,5 +88,6 @@ Names below are public APIs; use the module shown. This is a routing index, not 
 - Respect lifecycle ownership: build scene-owned registrations once per scene build, not once per frame. Avoid duplicate updates and duplicate effect integration.
 - Distinguish the **library contract** from its **host**: Pygame-compatible drawing, events, fonts, assets, audio, JSON, and other features may vary or be unavailable. Check optional capabilities and degrade safely.
 - Physics is headless-capable and uses y-up coordinates; Core/GFX/UI drawing uses screen y-down coordinates. Core `solid` and AABB callbacks do not provide Physics resolution.
+- `AgentEnvironment` controls an existing Simulation while it is paused between bounded steps. Its selected values must be scalar measurements; do not mutate a Simulation during an active ExperimentSeries. Use `ExperimentSeries` for parameter trials and `AgentComparison` for callable policies under shared seeds and budgets.
 - Check runtime-specific restrictions separately. Compatibility-oriented syntax or successful CPython execution does not establish support in browser Python runtimes.
 - Do not equate standard CPython + Pygame with any browser-based Python runtime. This manifest defines frameCraft library capabilities, not a CodeRoom Studio runtime contract; it specifies no Studio startup convention, DataLab built-in, virtual filesystem, WebMCP interface, or Skulpt implementation detail.

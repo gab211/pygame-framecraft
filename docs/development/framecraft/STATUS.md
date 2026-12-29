@@ -2,6 +2,11 @@
 
 | AP | Stand | Nachweis |
 |---|---|---|
+| AP 01.01 | Abgeschlossen | Analyse von Simulation, ExperimentSeries, Seed, Tick-/Sync-Verantwortung und Integrationsgrenze; Ergebnis im Projektchat festgelegt |
+| AP 01.02 | Umgesetzt | Optionales AgentEnvironment-Modul, gezielte Tests; siehe Abschlussnotiz unten |
+| AP 01.S | Integrationsanalyse abgeschlossen | Studio-Umsetzung ist für AP 06 vorgesehen; in diesem Library-Auftrag keine Studio-Änderungen |
+| AP 02.01–02.03 | Umgesetzt | Mehrfachschritte, begrenzter Fast-Forward und Run-Metadaten; `tests/test_agent.py` |
+| AP 03 | Umgesetzt | Evaluierungsbedingungen, Laufstatus, Bewertung und Metrikmetadaten; zwei gezielte Tests in `tests/test_agent.py` |
 | 01.01 | Umgesetzt | Layout-Streifen, Paddingbegrenzung, Prozentwerte und Hochformatabfrage; Abnahme bestanden |
 | 01.02 | Umgesetzt | Row, Column und zeilenweises Grid mit begrenzten Gaps und Restpixelverteilung; Abnahme bestanden |
 | 01.03 | Umgesetzt | Inset und neun Anchor-Ausrichtungen; gezielte Tests bestanden |
@@ -132,3 +137,68 @@ Nach dem Lauf je AP Ergebnis, geänderte Dateien, Testbefehl und offene Punkte e
 - Öffentliche UI-Text-, Theme-, Dashboard- und Bar-Signaturen, unterstützte Style-Keys und dokumentierte Grenzen ergänzt; bestehende API-Beispiele beibehalten.
 - Geändert: `docs/api/ui.md`, `docs/development/framecraft/STATUS.md`.
 - Minimalbeispiel sowie weitere unabhängige Teile von AP 01.16 nicht umgesetzt.
+
+## KI-Labs AP 01.01–01.02 Abschluss
+
+- AP 01.01 abgeschlossen: die Bestandsanalyse und Architekturentscheidung für den AgentEnvironment-Adapter wurden vor der Implementierung festgelegt.
+- AP 01.02 umgesetzt: `src/frameCraftAgent.py` stellt `AgentEnvironment` mit expliziter Aktions-, Beobachtungs- und Metrikfreigabe bereit. Reset und Agentenschritte bleiben pausiert; `step()` führt genau einen `Simulation.single_step()` aus. Mutierende Adaptermethoden werden während einer aktiven `ExperimentSeries` abgewiesen.
+- Geänderte Dateien: `src/frameCraftAgent.py`, `pyproject.toml`, `tests/test_agent.py`, `docs/development/framecraft/STATUS.md`.
+- Gezielte Prüfung: `python -m pytest -q tests/test_agent.py` (Ergebnis im Abschlussbericht). Keine weiteren Tests oder Installationen.
+- Renderer-, CodeRoom-/Skulpt- und WebMCP-Laufzeit nicht geprüft; sie sind nicht Teil dieses Library-Auftrags.
+
+## KI-Labs AP 01.S und AP 02.01–02.03
+
+- AP 01.S Integrationsanalyse ist abgeschlossen. Die Studio-Umsetzung bleibt entsprechend dem Umsetzungsplan für AP 06 vorgesehen.
+- `step(action, ticks=1)` validiert die Tickzahl vor Änderungen, wendet die Aktion einmal an und führt danach feste Ticks aus. `advance(ticks, until=None)` führt begrenzte Ticks ohne Aktion aus und kann nach einer Observation vorzeitig enden. Beide bleiben pausiert.
+- Die Ticks laufen über `Simulation.single_step()`; dessen Simulationslogik bleibt unverändert. Synchronisation wird innerhalb des Blocks gebündelt und am Ende ausgeführt.
+- `run_info()` liefert Seed, seit Reset ausgeführte Agenten-Ticks und eine unabhängige Kopie der Startparameter. Reset aktualisiert diese Daten.
+- Geänderte Dateien für dieses AP: `src/frameCraftAgent.py`, `tests/test_agent.py`, `docs/development/framecraft/STATUS.md`.
+- Gezielte Prüfung: `python -m pytest -q tests/test_agent.py` (Ergebnis siehe Abschlussbericht). Studio-/Skulpt-Laufzeit nicht geprüft; keine Änderungen an CodeRoom, Studio oder WebMCP.
+
+## KI-Labs AP 03
+
+- `configure_evaluation()` konfiguriert optionale Ziel-, Fehlschlag- und Bewertungsfunktionen sowie ein Ticklimit. Die Abschlussbedingungen werden nach jedem ausgeführten Physiktick ausgewertet; Priorität ist failure, success, timeout. `advance(until=...)` beendet weiterhin nur den Tickblock.
+- `is_done()`, `result()` und `stop()` unterscheiden running, success, failure, timeout und stopped. Abschluss blockiert weitere Mutationen/Schritte; reset setzt Status und Score zurück und erhält Konfigurationen.
+- `configure_metrics()` und `metric_info()` erlauben optionale Metadaten nur für freigegebene Metriken. Resultate kopieren Parameter, Metriken und Beobachtungen.
+- Geänderte Dateien: `src/frameCraftAgent.py`, `tests/test_agent.py`, `docs/development/framecraft/STATUS.md`.
+- Gezielte Prüfung: `python -m pytest -q tests/test_agent.py`.
+
+## KI-Labs AP 04
+
+- `configure_trace(enabled=True, limit=500)`, `trace()`, `trace_info()` und `clear_trace()` ergänzen optionale, begrenzte Entscheidungshistorie. Aufzeichnung ist standardmäßig deaktiviert; Snapshots werden nur bei aktivem Trace erstellt. Reset leert Einträge und Zähler, erhält Konfiguration.
+- `action(name, reason=None)` und `step(action, ticks=1, reason=None)` nehmen optionale Anwendungstexte entgegen. Ein erfolgreicher direkter Aufruf von `action()` erzeugt einen 0-Tick-Eintrag; `step()` erzeugt genau einen Eintrag mit tatsächlich ausgeführten Ticks und Abschlussstatus. `advance()` bleibt ohne Entscheidungseintrag.
+- Einträge enthalten ausschließlich freigegebene skalare Beobachtungen/Metriken und JSON-kompatible Dictionaries/Listen. Rückgaben sind unabhängig von intern gespeicherten Werten; Begrenzung entfernt die ältesten Einträge und erhält fortlaufende Indizes.
+- Geänderte Dateien: `src/frameCraftAgent.py`, `tests/test_agent.py`, `docs/development/framecraft/STATUS.md`.
+- Prüfung: `python -m pytest -q tests/test_agent.py` (Ergebnis im Abschlussbericht). Skulpt-/Browserlaufzeit nicht geprüft.
+
+## KI-Labs AP 05.01–05.02
+
+- `AgentComparison` vergleicht aufrufbare Strategien sequentiell mit identischer Seed-Liste, Startparametern, Entscheidungsintervallen und Tickbudgets. Pro Versuch wird die Strategieoption `reset()` aufgerufen, falls vorhanden.
+- Ergebnisse enthalten Status, Strategie, Seed, tatsächlich ausgeführte Ticks, Entscheidungsanzahl, Score, freigegebene Metriken/Beobachtungen und Parameter. Vergleichsbudget-Timeouts und konfigurierte Ziel-/Fehlerabschlüsse bleiben unterscheidbar. `summary()` fasst Status und numerische Kennzahlen ohne Rangliste zusammen; `clear()` erhält registrierte Strategien.
+- Geändert: `src/frameCraftAgent.py`, `tests/test_agent.py`, `docs/development/framecraft/STATUS.md`.
+- Gezielte Prüfung: `python -m pytest -q tests/test_agent.py` (Ergebnis im Abschlussbericht). Keine Studio-/Skulpt-, Renderer- oder AP-06-Änderungen.
+
+## KI-Labs AP 06.01
+
+- Neu: `examples/smart_home_ai_lab/main.py` mit headless thermischem Ein-Raum-Modell, Heizband-Strategien, reproduzierbarer 60-Minuten-Auswertung und UI-Dashboard. Parameter: Solltemperatur, Heizleistung, Wärmeverlustkoeffizient, Außentemperatur. Messwerte: Energie (kWh), Komfortabweichung (Gradstunden), Innen-/Außentemperatur und Zeit.
+- Neu: `examples/traffic_ai_lab/main.py` mit zwei Fahrzeugwarteschlangen, seedbaren Ankünften, fester 8-s- und queue-aware Strategie. Agentenvergleiche verwenden `AgentEnvironment`, `configure_evaluation`, `configure_metrics`, `configure_trace` und `AgentComparison` mit Seeds 13/29/41, 300 Ticks und 5-Tick-Entscheidungsintervall.
+- Neu: `docs/api/agent.md` mit tatsächlichen Signaturen, Rückgaben, Einschränkungen und Minimalbeispiel. Zwei KI-Recipes ergänzen `docs/ai/recipes`; Recipes-Manifeste und `docs/index.md` wurden ergänzt.
+- CPython-Syntaxprüfung der beiden Beispiele erfolgreich. Renderer-freie Modell-Smokes erfolgreich; sichtbare Ausführung in CodeRoom Studio/Skulpt und visuelle Abnahme ausstehend. CodeRoom-Experiment-Hooks sind in dieser Library nicht implementiert; Beispiele rufen `param`/`measure` nur optional auf und behalten lokale Defaults.
+- Gemessener Smart-Home-Vergleich (60 min, Ziel 20 C, Leistung 5 kW, Verlust 0.08 kW/C, außen -2 C): `steady` 1.790 kWh / 1892.562 C*h; `wide_band` 1.751 kWh / 1773.489 C*h.
+- Traffic-Mittel über Seeds 13/29/41 bei jeweils 300 Ticks: `fixed` mittlere Wartezeit 1.970 s, mittleres Maximum 8.167 s, Durchsatz 37.3; `adaptive` 0.269 s, 1.200 s, Durchsatz 40.3. Das Ergebnis gilt nur für das vereinfachte Modell und diese Eingaben; kein allgemeiner Vorteil ist zugesichert.
+- Tatsächliche CodeRoom-Hook-Prüfung: `slider`, `number`, `checkbox`, `dropdown`, `param`, `measure` sind nicht als frameCraft Library-Funktionen implementiert oder in den Library-Beispielen dokumentiert. Die Beispiele enthalten daher keine erfundene API und nutzen optionale Builtins nur, wenn der Host sie bereitstellt.
+- Geänderte Dateien: `examples/smart_home_ai_lab/main.py`, `examples/traffic_ai_lab/main.py`, `docs/api/agent.md`, `docs/ai/recipes/smart-home-experiment.md`, `docs/ai/recipes/traffic-agent.md`, `docs/ai/framecraft-recipes.json`, `docs/ai/framecraft-topics.json`, `docs/index.md`, `docs/development/framecraft/STATUS.md`. Bestehende Änderungen der Arbeitskopie in anderen Dateien blieben erhalten.
+- Ausstehend: Übernahme als Python-2-Free-Projects in CodeRoom Studio und gemeinsame Browser-/visuelle Abnahme (AP 06.03). Keine CodeRoom- oder AP 06.02-Änderung.
+
+## Release-Vorbereitung frameCraft 1.3.0 · 29.12.2026
+
+- Bibliotheksversion in `pyproject.toml` auf 1.3.0 gesetzt. README, Dokumentationsindex, Architektur, CONTRIBUTING und KI-Manifeste führen nun sechs Module einschließlich optionalem `frameCraftAgent`. SimSpec bleibt 0.1.
+- Changelog-Eintrag 1.3.0 ergänzt: ExperimentSeries-Resetkorrektur, AgentEnvironment, kontrollierte Schritte/Fast-Forward, Seed/Metadaten, Ziele/Score, Metrikmetadaten, begrenzte Entscheidungstraces, AgentComparison, beide KI-Labs und API-/Recipe-Dokumentation. Keine Studio-/WebMCP-Funktion als implementiert ausgewiesen.
+- Agent-API-Dokumentation gegen `src/frameCraftAgent.py` geprüft und präzisiert: aktive ExperimentSeries (running/paused), externe Simulation-Mutation, `single_step`, getrennte Trace-Abfrage, Vergleichsbudget und erhaltene Evaluierungskonfiguration. Die dokumentierte Python-Sequenz ist als eigenständiges Script ausführbar.
+- KI-Capability-Manifest, Engine Contract, Generation Guidelines, Topic Index/JSON und Recipe-Katalog auf das optionale Agent-Modul ergänzt. Recipe-IDs unverändert; Manifestdateien sind gültiges JSON und alle Pfad-/Heading-Referenzen wurden geprüft.
+- Rendererfreie Prüfung: Smart Home (60 min, beide Strategien, Energie kWh, Komfortabweichung °C·h, Reset und identische Wiederholung) reproduzierbar; Traffic (Seeds 13/29/41, je 300 Ticks und 60 Entscheidungen, Wait/Throughput, identischer Replay, Trace-Begründungen und Vergleichszusammenfassung) reproduzierbar. Ergebnisse stehen oben bei AP 06.01.
+- Beide Beispiele und alle sechs `src`-Module sowie 19 Python-Beispiele erfolgreich kompiliert. Sechs öffentliche Module importierbar. Beide pygame-Beispiele starteten mit dem aktuellen `src` über 3 Sekunden ohne sofortigen Laufzeitfehler (SDL-Dummy-Renderer; keine visuelle Abnahme).
+- Gesamttestsuite: `python -m pytest -q` — 85 bestanden, 34 Subtests bestanden. Nach Ergänzung eines gezielten AP-00-Regressionstests liefen die betroffenen Tests `tests/test_experiment_series.py` und `tests/test_agent.py` erneut mit 12/12 bestanden.
+- Paketierungsprüfung: `dist/pygame_framecraft-1.3.0-py3-none-any.whl` geprüft; ZIP-Integrität bestanden. Enthält genau die sechs öffentlichen Module `frameCraft`, `frameCraftGFX`, `frameCraftUI`, `frameCraftPhysics`, `frameCraftSim` und `frameCraftAgent`; alle sechs ließen sich direkt aus dem Wheel importieren. METADATA bestätigt Name `pygame-framecraft`, Version `1.3.0`, `Requires-Python: >=3.9` sowie `pygame>=2.5` und die optionale Testabhängigkeit `pytest>=7; extra == "test"`.
+- Release-Arbeitsbaum zum Abschluss erneut lesend prüfen. Neu angelegte, noch nicht verfolgte Release-Dateien umfassen Plan, Agent-Modul/-Tests/-API sowie zwei Beispielverzeichnisse und zwei KI-Recipes; kein `git add`, Commit, Tag oder Push.
+- Paketprüfung für 1.3.0 abgeschlossen. CodeRoom Studio, Skulpt, WebMCP/DataLab und visuelle Interaktion sind nicht geprüft und bleiben explizit separate manuelle Abnahmen.

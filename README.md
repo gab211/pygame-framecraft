@@ -2,7 +2,7 @@
 
 frameCraft is an independent open-source Python framework for educational 2D games, physics and interactive experiments. It builds on Pygame for presentation while its physics and simulation modules can also run headlessly.
 
-## The five modules
+## The six modules
 
 | Module | Purpose |
 | --- | --- |
@@ -11,6 +11,7 @@ frameCraft is an independent open-source Python framework for educational 2D gam
 | `frameCraftUI` | Anchored text overlays and context-bound display |
 | `frameCraftPhysics` | Independent 2D rigid-body physics, contacts, sensors and raycasts |
 | `frameCraftSim` | SimSpec 0.1 experiments, controls, measurements, randomness and statistics |
+| `frameCraftAgent` | Optional bounded agent environments, reproducible runs, decision traces and strategy comparisons |
 
 ## Documentation
 
@@ -46,13 +47,13 @@ def build(ctx):
 fc.START()
 ```
 
-See [Getting started](docs/getting-started.md) for a complete walkthrough.
+See [Getting started](docs/getting-started.md) for a complete walkthrough. The optional `frameCraftAgent` module adds renderer-free, locally controlled AI experiments; see the [Agent API](docs/api/agent.md).
 
 ## Examples and tests
 
 Legacy: [Breakout](examples/breakout/README.md), [Flappy](examples/flappy/README.md), [Frogger](examples/frogger/README.md), and [Space Invaders](examples/space_invaders/README.md).
 
-New: [Physics Playground](examples/physics_playground/README.md), [Collision Lab](examples/collision_lab/README.md), [Effects Showcase](examples/effects_showcase/README.md), [Pachinko](examples/pachinko/README.md), [Robot Sensors](examples/robot_sensors/README.md), [Traffic Lab](examples/traffic_lab/README.md), [Braking Lab](examples/braking_lab/README.md), and [Casino Lab](examples/casino_lab/README.md).
+New: [Physics Playground](examples/physics_playground/README.md), [Collision Lab](examples/collision_lab/README.md), [Effects Showcase](examples/effects_showcase/README.md), [Pachinko](examples/pachinko/README.md), [Robot Sensors](examples/robot_sensors/README.md), [Traffic Lab](examples/traffic_lab/README.md), [Smart Home AI Lab](examples/smart_home_ai_lab/README.md), [Traffic AI Lab](examples/traffic_ai_lab/README.md), [Braking Lab](examples/braking_lab/README.md), and [Casino Lab](examples/casino_lab/README.md).
 
 ## Runtime notes
 

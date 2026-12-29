@@ -11,6 +11,7 @@ Use the [Engine Contract](engine-contract.md) as the standalone technical author
 | Text/HUD, responsive controls, charts and dashboards | Add `frameCraftUI`; use Core VBUTTON for actual touch input. |
 | Rigid bodies, impulses, shape contacts, sensors or raycasts | `frameCraftPhysics`; it can run headlessly. |
 | Reusable declarative rigid-body experiment with supported forces, controls and measurements | `frameCraftSim` + SimSpec 0.1. |
+| Reproducible local policies that act on selected simulation measurements | `frameCraftAgent.AgentEnvironment` and `AgentComparison`; use identical seeds, start parameters and tick budgets. |
 | Physics model plus student-authored controller, richer UI, orchestration or custom derived measurements | Hybrid: Sim owns the rigid-body world; Python/Core rules own the additional logic. Advance it exactly once per frame. |
 
 Avoid importing/initializing modules that the application does not need. SimSpec is not a general-purpose rules language: keep unsupported algorithms and arbitrary callbacks in ordinary Python.
@@ -28,6 +29,7 @@ Before writing a subsystem, check the contract for an existing API:
 - Use `CHASE`, `FLEE`, `WANDER`, `MOVE_TO`, and `PATROL` when their simple movement behavior matches the need; do not describe them as advanced planning.
 - Use `Panel`, `Metric`, `Status`, `Legend`, `BarAxis`, `ProgressBar`, and `LineChart` for suitable dashboard/measurement presentation.
 - Use `ParameterBinding` for bounded adjustable values and `ExperimentSeries` for repeatable sweeps/repetitions.
+- Use `AgentEnvironment` only when the controller needs declared scalar observations and allowed actions; use `AgentComparison` for policy trials, not parameter sweeps. Trace is opt-in and comparison traces remain available from the environment, not each result row.
 - Use a suitable built-in `SOUND` preset before creating a custom `TONE`.
 
 Do not use a helper simply because it exists: prefer the smallest clear mechanism that fits the learning objective.
