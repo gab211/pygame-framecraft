@@ -372,11 +372,11 @@ class ExperimentSeries(object):
         for name, value in values.items():
             simulation.set_parameter(name, value)
         simulation.seed = self._base_seed if trial['seed'] is None else trial['seed']
-        self._experiment_reset = True
+        simulation._experiment_reset = True
         try:
-            self.reset()
+            simulation.reset()
         finally:
-            self._experiment_reset = False
+            simulation._experiment_reset = False
         simulation.paused = False
         self._trial_world = simulation.world
         self._trial_start_time = simulation.world.time
