@@ -1,5 +1,6 @@
 """Classic text-slide presentations built on the frameCraft runtime."""
 import json
+import math
 import frameCraft as fc
 import frameCraftUI as ui
 import frameCraftGFX as gfx
@@ -13,7 +14,8 @@ except Exception:
 class Slide(object):
     def __init__(self, id, layout, title="", subtitle="", text="",
                  bullets=None, image=None, chart=None, simulation=None,
-                 right_text="", right_bullets=None):
+                 right_text="", right_bullets=None, table=None,
+                 text_above="", text_below=""):
         self.id = id
         self.layout = layout
         self.title = title
@@ -22,9 +24,12 @@ class Slide(object):
         self.bullets = bullets
         self.image = image
         self.chart = chart
+        self.table = table
         self.simulation = simulation
         self.right_text = right_text
         self.right_bullets = right_bullets
+        self.text_above = text_above
+        self.text_below = text_below
 
 
 class PresentationTheme(object):
@@ -77,9 +82,9 @@ def _json_object(value, name, allowed):
 
 
 def _check_slide(slide):
-    if slide.layout not in ("title", "content", "two_columns", "simulation"):
+    if slide.layout not in ("title", "content", "two_columns", "simulation", "table", "chart"):
         raise ValueError("slide %s: unsupported layout %r" % (slide.id, slide.layout))
-    for name in ("title", "subtitle", "text", "right_text"):
+    for name in ("title", "subtitle", "text", "right_text", "text_above", "text_below"):
         if not isinstance(getattr(slide, name), str):
             raise ValueError("slide %s: %s must be a string" % (slide.id, name))
     for field in ("bullets", "right_bullets"):
@@ -97,8 +102,39 @@ def _check_slide(slide):
         raise ValueError("slide %s: text and bullets require a content layout" % slide.id)
     if slide.layout != "two_columns" and (slide.right_text or slide.right_bullets):
         raise ValueError("slide %s: right_text and right_bullets require two_columns" % slide.id)
-    if slide.image is not None or slide.chart is not None:
-        raise ValueError("slide %s: image and chart are not implemented" % slide.id)
+    if slide.image is not None:
+        raise ValueError("slide %s: image is not implemented" % slide.id)
+    if slide.layout not in ("table", "chart") and (slide.text_above or slide.text_below):
+        raise ValueError("slide %s: information texts require table or chart layout" % slide.id)
+    if slide.layout in ("table", "chart"):
+        if slide.text or slide.bullets:
+            raise ValueError("slide %s: text and bullets require a content layout" % slide.id)
+        data = slide.table if slide.layout == "table" else slide.chart
+        if not isinstance(data, dict):
+            raise ValueError("slide %s: %s must be an object" % (slide.id, slide.layout))
+        if slide.layout == "table":
+            headers, rows = data.get("headers"), data.get("rows")
+            if not isinstance(headers, (list, tuple)) or not headers or any(not isinstance(x, str) or "\n" in x for x in headers):
+                raise ValueError("table headers must be a non-empty sequence of single-line strings")
+            if not isinstance(rows, (list, tuple)) or any(not isinstance(row, (list, tuple)) or len(row) != len(headers) for row in rows):
+                raise ValueError("table rows must match the headers")
+            for row in rows:
+                for value in row:
+                    if isinstance(value, bool) or not isinstance(value, (str, int, float)) or "\n" in str(value):
+                        raise ValueError("table cells must be single-line strings or numbers")
+        else:
+            categories, values = data.get("categories"), data.get("values")
+            if not isinstance(categories, (list, tuple)) or not categories or any(not isinstance(x, str) or "\n" in x for x in categories):
+                raise ValueError("chart categories must be a non-empty sequence of single-line strings")
+            if not isinstance(values, (list, tuple)) or len(values) != len(categories) or any(isinstance(x, bool) or not isinstance(x, (int, float)) or x != x or abs(x) == float("inf") for x in values):
+                raise ValueError("chart values must be finite numbers matching categories")
+            for name in ("x_label", "y_label"):
+                if not isinstance(data.get(name, ""), str) or "\n" in data.get(name, ""):
+                    raise ValueError("chart axis labels must be single-line strings")
+    if slide.layout != "table" and slide.table is not None:
+        raise ValueError("slide %s: table requires table layout" % slide.id)
+    if slide.layout != "chart" and slide.chart is not None:
+        raise ValueError("slide %s: chart requires chart layout" % slide.id)
     if slide.layout == "simulation":
         if not callable(slide.simulation):
             raise ValueError("slide %s: simulation must be a callable factory" % slide.id)
@@ -120,12 +156,13 @@ def _slide_from_json(raw, index, simulations, seen):
         raise ValueError("duplicate slide id: %s" % slide_id)
     layouts = {"title": {"subtitle"}, "content": {"text", "bullets"},
                "two_columns": {"text", "bullets", "right_text", "right_bullets"},
-               "simulation": {"simulation"}}
+               "simulation": {"simulation"}, "table": {"table", "text_above", "text_below"},
+               "chart": {"chart", "text_above", "text_below"}}
     layout = raw.get("layout")
     if not isinstance(layout, str) or layout not in layouts:
         raise ValueError("%s.layout is unsupported: %r" % (label, layout))
     fields = _json_object(raw, label, {"id", "layout", "title"} | layouts[layout])
-    for name in ("title", "subtitle", "text", "right_text"):
+    for name in ("title", "subtitle", "text", "right_text", "text_above", "text_below"):
         if name in fields and not isinstance(fields[name], str):
             raise ValueError("%s.%s must be a string" % (label, name))
     for name in ("bullets", "right_bullets"):
@@ -326,7 +363,8 @@ class Presentation(object):
                      tuple(slide.right_bullets or ()), self.theme.font,
                      self.theme.title_size, self.theme.body_size, self.theme.margin,
                      tuple(self.theme.background), tuple(self.theme.foreground),
-                     tuple(self.theme.accent))
+                     tuple(self.theme.accent), repr(slide.table), repr(slide.chart),
+                     slide.text_above, slide.text_below)
         cached = self._layout_cache.get(slide.id) if slide.layout != "simulation" else None
         if cached is not None and cached[0] == cache_key:
             self._layout_size = (width, height)
@@ -639,6 +677,117 @@ class Presentation(object):
                     gfx.set_gfx(self._background, visible_parts)
 
                 self._scroll_render = render_content
+            elif slide.layout in ("table", "chart"):
+                # Fit complete labels using the same font metrics and viewport as text slides.
+                data = slide.table if slide.layout == "table" else slide.chart
+                available = bottom - y
+                pad = max(2, int(round(12 * scale)))
+                chosen = None
+                above = slide.text_above if slide.text_above.strip() else ""
+                below = slide.text_below if slide.text_below.strip() else ""
+                for candidate in range(body_size, 0, -1):
+                    font = get_font(candidate)
+                    step = line_step(font)
+                    above_height = measure(above, font, right - left)[0] + gap if above else 0
+                    below_height = measure(below, font, right - left)[0] + gap if below else 0
+                    data_available = available - above_height - below_height
+                    if slide.layout == "table":
+                        headers, rows = data["headers"], data["rows"]
+                        column_widths = [max([text_width(font, str(headers[i]))] +
+                                      [text_width(font, str(row[i])) for row in rows]) + 2 * pad
+                                  for i in range(len(headers))]
+                        if sum(column_widths) <= right - left and (len(rows) + 1) * (step + pad) <= data_available:
+                            chosen = (candidate, font, step, column_widths)
+                            break
+                    else:
+                        labels = data["categories"]
+                        values = data["values"]
+                        slot = (right - left) / (len(labels) + 1.5)
+                        axis = max([text_width(font, str(v)) for v in values] + [text_width(font, "0")]) + pad * 2
+                        slot = (right - left - axis) / len(labels)
+                        labels_fit = all(text_width(font, str(v)) + pad <= slot for v in list(labels) + list(values))
+                        axis_fit = all(text_width(font, data.get(k, "")) <= right - left for k in ("x_label", "y_label"))
+                        if labels_fit and axis_fit and data_available >= 7 * step + 4 * pad:
+                            chosen = (candidate, font, step, axis)
+                            break
+                if chosen is None:
+                    raise ValueError("slide %s: %s does not fit the available viewport" % (slide.id, slide.layout))
+                size, font, step, dimensions = chosen
+                if above:
+                    y = block(above, "text_above", font, size, self.theme.foreground,
+                              left, y, right - left, bottom) + gap
+                data_bottom = bottom - (measure(below, font, right - left)[0] + gap if below else 0)
+                if slide.layout == "table":
+                    column_widths = dimensions
+                    extra = (right - left - sum(column_widths)) / len(column_widths)
+                    column_widths = [w + extra for w in column_widths]
+                    line_color = tuple((self.theme.background[i] * 3 + self.theme.foreground[i]) // 4 for i in range(3))
+                    header_color = tuple((self.theme.background[i] * 7 + self.theme.accent[i]) // 8 for i in range(3))
+                    parts.append(gfx.P_RECT(left, y, right - left, step + pad, fill=header_color, anchor="topleft"))
+                    numeric_columns = [any(isinstance(row[i], (int, float)) and not isinstance(row[i], bool) for row in rows) and
+                                       all(isinstance(row[i], (int, float)) and not isinstance(row[i], bool) for row in rows)
+                                       for i in range(len(headers))]
+                    for row_index, row in enumerate([headers] + list(rows)):
+                        x = left
+                        row_y = y + row_index * (step + pad)
+                        for index, value in enumerate(row):
+                            text = str(value)
+                            numeric = numeric_columns[index]
+                            text_x = x + column_widths[index] - pad - text_width(font, text) if numeric else x + pad
+                            draw_line(text, text_x, row_y + pad / 2, size, self.theme.accent if row_index == 0 else self.theme.foreground)
+                            x += column_widths[index]
+                        parts.append(gfx.P_RECT(left, row_y + step + pad - 1, right - left, max(1, scale), fill=line_color, anchor="topleft"))
+                else:
+                    labels, values = data["categories"], data["values"]
+                    axis = dimensions
+                    chart_left = left + axis
+                    chart_right = right
+                    chart_top = y + 2 * step + pad
+                    chart_bottom = data_bottom - 2 * step - 2 * pad
+                    low, high = min(0, min(values)), max(0, max(values))
+                    if low == high:
+                        high = 1
+                    magnitude = max(abs(low), abs(high))
+                    raw_step = (high / magnitude - low / magnitude) * (magnitude / 4)
+                    if raw_step == 0:
+                        raw_step = magnitude
+                    power = 10 ** math.floor(math.log10(raw_step))
+                    fraction = raw_step / power
+                    tick_step = (1 if fraction <= 1 else 2 if fraction <= 2 else 5 if fraction <= 5 else 10) * power
+                    low_tick = math.floor(low / tick_step)
+                    high_tick = math.ceil(high / tick_step)
+                    low, high = low_tick * tick_step, high_tick * tick_step
+                    # Divide before subtracting to avoid overflow for large opposite-signed values.
+                    magnitude = max(abs(low), abs(high))
+                    low_scaled, high_scaled = low / magnitude, high / magnitude
+                    span = high_scaled - low_scaled
+                    def value_y(value):
+                        return chart_bottom - (value / magnitude - low_scaled) / span * (chart_bottom - chart_top)
+                    zero = value_y(0)
+                    draw_line(data.get("y_label", ""), left, y, size, self.theme.foreground)
+                    ticks = [i * tick_step for i in range(int(low_tick), int(high_tick) + 1)]
+                    grid_color = tuple((self.theme.background[i] * 3 + self.theme.foreground[i]) // 4 for i in range(3))
+                    for value in ticks:
+                        label = "%g" % value
+                        draw_line(label, chart_left - pad - text_width(font, label), value_y(value) - step / 2, size, self.theme.foreground)
+                        parts.append(gfx.P_RECT(chart_left, value_y(value), chart_right - chart_left, max(1, scale), fill=grid_color, anchor="topleft"))
+                    parts.append(gfx.P_RECT(chart_left, chart_top, max(1, scale), chart_bottom - chart_top, fill=self.theme.foreground, anchor="topleft"))
+                    parts.append(gfx.P_RECT(chart_left, zero, chart_right - chart_left, max(1, scale), fill=self.theme.foreground, anchor="topleft"))
+                    slot = (chart_right - chart_left) / len(labels)
+                    for index, value in enumerate(values):
+                        center = chart_left + (index + 0.5) * slot
+                        end = value_y(value)
+                        parts.append(gfx.P_RECT(center - slot * 0.3, min(zero, end), slot * 0.6, abs(zero - end), fill=self.theme.accent, anchor="topleft"))
+                        label_y = end - step if value >= 0 else max(chart_top, end - step)
+                        draw_line(str(value), center, label_y, size, self.theme.foreground, True)
+                        draw_line(labels[index], center, chart_bottom + pad, size, self.theme.foreground, True)
+                    draw_line(data.get("x_label", ""), (chart_left + chart_right) / 2, chart_bottom + pad + step, size, self.theme.foreground, True)
+                if below:
+                    below_y = (y + (len(rows) + 1) * (step + pad) + gap
+                               if slide.layout == "table" else data_bottom + gap)
+                    block(below, "text_below", font, size, self.theme.foreground,
+                          left, below_y, right - left, bottom)
+                self._scroll_offset = 0
             else:
                 self._scroll_offset = 0
         if self._warnings:
