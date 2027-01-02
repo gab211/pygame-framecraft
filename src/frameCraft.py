@@ -499,6 +499,10 @@ class FrameCraftContext(object):
 _CTX = FrameCraftContext()
 _SCENES = {}          # scene_name -> build_fn
 _ACTIVE_SCENE = None  # name currently built
+_FC_UPDATE_HOOKS = []
+_FC_SHUTDOWN_CALLBACKS = []
+_FC_SHUTDOWN_DONE = False
+_FC_SHUTTING_DOWN = False
 
 # Native audio state is deliberately private and bounded.
 _FC_NATIVE_AUDIO_FAILED = False
@@ -590,6 +594,17 @@ def FC_BOOT(scene_name=None):
     _fc_build(scene_name)
 
 
+def _fc_run_update_hooks(events, dt):
+    generation = _CTX.scene_generation
+    paused = _CTX.paused
+    for fn in list(_FC_UPDATE_HOOKS):
+        fn(events or (), dt)
+        if (_CTX.scene_generation != generation or _CTX.paused != paused or
+                not _CTX.running or _CTX.transition is not None):
+            return False
+    return True
+
+
 def _fc_update_transition(ctx, dt):
     transition = ctx.transition
     if transition is None:
@@ -667,6 +682,8 @@ def FC_STEP(events, dt):
         if _CTX.scene_generation != generation or not _CTX.running:
             return
         _CTX.dt = 0.0
+        if not _fc_run_update_hooks(events, dt):
+            return
         if not _CTX.paused:
             return
         for fn in list(_CTX.pause_rules):
@@ -682,6 +699,8 @@ def FC_STEP(events, dt):
         return
     _CTX.dt = float(dt)
     _CTX.time += _CTX.dt
+    if not _fc_run_update_hooks(events, _CTX.dt):
+        return
     if _CTX.flash is not None:
         _CTX.flash["remaining"] -= max(0.0, _CTX.dt)
         if _CTX.flash["remaining"] <= 0.0:
@@ -790,6 +809,61 @@ def CLEAR_GLOBALS():
 def FC_STOP():
     STOP_ALL_SOUNDS()
     _CTX.running = False
+
+
+def ON_UPDATE(callback):
+    """Register callback(events, dt) after input and before scene update iteration."""
+    if not callable(callback):
+        raise TypeError("callback must be callable")
+    if callback not in _FC_UPDATE_HOOKS:
+        _FC_UPDATE_HOOKS.append(callback)
+    return callback
+
+
+def OFF_UPDATE(callback):
+    if callback in _FC_UPDATE_HOOKS:
+        _FC_UPDATE_HOOKS.remove(callback)
+
+
+def ON_SHUTDOWN(callback):
+    """Register a callback for standalone runtime cleanup."""
+    if not callable(callback):
+        raise TypeError("callback must be callable")
+    if _FC_SHUTTING_DOWN:
+        raise RuntimeError("cannot register a shutdown callback during shutdown")
+    global _FC_SHUTDOWN_DONE
+    if _FC_SHUTDOWN_DONE:
+        _FC_SHUTDOWN_DONE = False
+    if callback not in _FC_SHUTDOWN_CALLBACKS:
+        _FC_SHUTDOWN_CALLBACKS.append(callback)
+    return callback
+
+
+def OFF_SHUTDOWN(callback):
+    if callback in _FC_SHUTDOWN_CALLBACKS:
+        _FC_SHUTDOWN_CALLBACKS.remove(callback)
+
+
+def FC_SHUTDOWN():
+    """Run cleanup callbacks once, continuing if an individual callback fails."""
+    global _FC_SHUTDOWN_DONE, _FC_SHUTTING_DOWN
+    if _FC_SHUTDOWN_DONE:
+        return
+    _FC_SHUTDOWN_DONE = True
+    _FC_SHUTTING_DOWN = True
+    callbacks = list(_FC_SHUTDOWN_CALLBACKS)
+    _FC_SHUTDOWN_CALLBACKS[:] = []
+    for callback in callbacks:
+        try:
+            callback()
+        except Exception as exc:
+            _dbg("shutdown callback failed: %s" % exc)
+    try:
+        FC_STOP()
+    except Exception as exc:
+        _dbg("runtime stop failed: %s" % exc)
+    _FC_UPDATE_HOOKS[:] = []
+    _FC_SHUTTING_DOWN = False
 
 
 def _fc_audio_backend():
@@ -4638,31 +4712,33 @@ def START_STANDALONE(scene_name=None):
     """
     if pygame is None:
         raise Exception("pygame not available")
-    pygame.init()
-    screen = pygame.display.set_mode(_CTX.window)
     try:
-        pygame.display.set_caption(_CTX.title)
-    except Exception:
-        pass
-    clock = pygame.time.Clock()
-    if scene_name is None:
-        scene_name = _CTX.scene
-    FC_BOOT(scene_name)
-    running = True
-    while running and _CTX.running:
-        dt = clock.tick(_CTX.fps) / 1000.0
-        events = pygame.event.get()
-        FC_STEP(events, dt)
-        FC_DRAW(screen)
-        pygame.display.flip()
-        # allow quit
-        for ev in events:
-            if ev.type == pygame.QUIT:
-                running = False
-    STOP_ALL_SOUNDS()
-    STOP_ALL_SOUNDS()
-    _fc_native_audio_cleanup()
-    pygame.quit()
+        pygame.init()
+        screen = pygame.display.set_mode(_CTX.window)
+        try:
+            pygame.display.set_caption(_CTX.title)
+        except Exception:
+            pass
+        clock = pygame.time.Clock()
+        if scene_name is None:
+            scene_name = _CTX.scene
+        FC_BOOT(scene_name)
+        running = True
+        while running and _CTX.running:
+            dt = clock.tick(_CTX.fps) / 1000.0
+            events = pygame.event.get()
+            FC_STEP(events, dt)
+            FC_DRAW(screen)
+            pygame.display.flip()
+            for ev in events:
+                if ev.type == pygame.QUIT:
+                    running = False
+    finally:
+        FC_SHUTDOWN()
+        try:
+            _fc_native_audio_cleanup()
+        finally:
+            pygame.quit()
 
 def START(scene_name=None):
     return START_STANDALONE(scene_name)

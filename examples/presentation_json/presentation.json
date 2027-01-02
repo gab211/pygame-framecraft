@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1.0",
+  "title": "Interactive Experiment",
+  "size": [1280, 720],
+  "theme": {"preset": "dark", "accent": [90, 200, 220]},
+  "slides": [
+    {"id": "intro", "layout": "title", "title": "Interactive Experiment", "subtitle": "PageDown to begin"},
+    {"id": "features", "layout": "content", "title": "What we explore", "bullets": ["Observe the simulation", "Change its behavior with the arrow keys", "Discuss the results"]},
+    {"id": "experiment", "layout": "simulation", "title": "Move the ball with the arrow keys", "simulation": "ball"},
+    {"id": "summary", "layout": "two_columns", "title": "Discussion", "text": "What happened during the experiment?", "right_bullets": ["Describe your observations", "PageUp to try again"]}
+  ]
+}
