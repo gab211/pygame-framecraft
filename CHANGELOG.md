@@ -6,6 +6,20 @@ The project follows semantic versioning.
 
 ## [Unreleased]
 
+## [1.4.0] - Interactive Presentations
+
+### Added
+
+- Presentation API with Python and declarative JSON decks, native title, content, two-column, table, bar-chart and interactive simulation slides.
+- Dark and light themes, configurable typography, adaptive text wrapping and font sizing, scrolling for long text, and layout and font caching.
+- Slide navigation, simulation adapter lifecycle with fresh instances on re-entry, and Core shutdown handling.
+- Presentation examples, API documentation and guidance for AI coding agents.
+
+### Compatibility and limitations
+
+- Supports CPython/Pygame and compatible CodeRoom Studio Skulpt/Pygame hosts; host filesystem, fonts and Pygame support can differ. CodeRoom host features are not part of the standalone library.
+- Initial layout of text-heavy slides can still be comparatively slow under Skulpt. Tables and charts do not scroll; images and CSV import are not implemented.
+
 ## [1.3.0] - 2026-12-29
 
 ### Added

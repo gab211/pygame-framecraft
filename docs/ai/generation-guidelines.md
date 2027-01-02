@@ -105,3 +105,8 @@ Do not use a helper simply because it exists: prefer the smallest clear mechanis
 - [ ] The chosen startup path matches standalone versus host-driven runtime.
 - [ ] SimSpec uses only catalogued keys/types and correct measurement `source` strings.
 - [ ] Claims about physical realism, performance and host compatibility match documented limitations.
+## I. Interactive presentation generation
+
+Choose JSON for a content-driven deck that nonprogrammers can edit, and Python for dynamically calculated experiment results and adapter logic. A minimal project has `main.py` and `presentation.json`: import `Presentation`, call `Presentation.from_json("presentation.json").start()`, and run from the project directory. For simulation slides also define or import a `SimulationAdapter` subclass and pass its factory in `simulations`. See [Presentation API](../api/presentation.md) for a complete JSON example with every supported layout and exact constraints, plus lifecycle and runtime details.
+
+Translate measured results into `table.headers`/`table.rows` or `chart.categories`/`chart.values`; labels are single-line and chart values must be finite. Do not invent file imports, image slides, chart types, or Pygame host APIs. Keep one idea per slide, readable labels and few data points; split large results. Use the existing Core loop and a single update rule per simulation. Re-entering a simulation slide creates a fresh instance. Use supported viewport handling for resizing, and avoid assuming CPython-only Pygame or filesystem features in Skulpt. Initial text layout can be comparatively slow in Skulpt.

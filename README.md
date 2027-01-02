@@ -2,7 +2,7 @@
 
 frameCraft is an independent open-source Python framework for educational 2D games, physics and interactive experiments. It builds on Pygame for presentation while its physics and simulation modules can also run headlessly.
 
-## The six modules
+## The modules
 
 | Module | Purpose |
 | --- | --- |
@@ -12,6 +12,7 @@ frameCraft is an independent open-source Python framework for educational 2D gam
 | `frameCraftPhysics` | Independent 2D rigid-body physics, contacts, sensors and raycasts |
 | `frameCraftSim` | SimSpec 0.1 experiments, controls, measurements, randomness and statistics |
 | `frameCraftAgent` | Optional bounded agent environments, reproducible runs, decision traces and strategy comparisons |
+| `frameCraftPresentation` | Classic and interactive presentation slides |
 
 ## Documentation
 
@@ -124,3 +125,18 @@ From the repository root:
 ```powershell
 python -m pytest
 ```
+
+## Interactive Presentations
+
+frameCraft 1.4 adds interactive presentations alongside games, simulations and AI labs: combine classic slides with live experiments using Python or declarative JSON. Native layouts include titles, content, two columns, tables, bar charts and simulation scenes; image slides are not implemented. Dark/light themes, adaptive font sizing, wrapping and scrollable long text help keep slides readable. Navigate with PageDown/PageUp; scroll overflowing content with the mouse wheel or Up/Down.
+
+```python
+from frameCraftPresentation import Presentation, Slide
+
+Presentation(title="My presentation", slides=[
+    Slide("intro", "title", "Ideas in motion", subtitle="PageDown to continue"),
+    Slide("summary", "content", "Explore", bullets=["Explain", "Experiment"]),
+]).start()
+```
+
+Run with CPython/Pygame or in a compatible CodeRoom Studio Skulpt/Pygame environment. Host filesystem and Pygame support may differ. See the [Presentation API](docs/api/presentation.md) for JSON, simulation adapters and limitations, and the [examples](examples/presentation_json/main.py).

@@ -250,3 +250,6 @@ Normal `FC_STEP`: input → `dt/time` → flash/effect update → timers → ent
 - Do not assume arbitrary Pygame, fonts, assets, filesystem, network, JSON or audio backend support in a host.
 - Do not treat visual particles/effects as physical model results.
 - Do not claim continuous collision detection, stable complex stacking, or blanket Skulpt/CodeRoom compatibility.
+## 31. Interactive presentations
+
+For the normative `Slide`, `PresentationTheme`, `Presentation`, and `SimulationAdapter` signatures, JSON field types, valid examples, navigation, errors and lifecycle, use [Presentation API](../api/presentation.md). JSON slide simulation names must be explicitly mapped to parameterless Python factories returning fresh `SimulationAdapter` instances. Re-entry restarts the adapter; register rules in `enter` and clean up external resources in `leave`. Do not create a second loop or update an installed simulation twice. Images and automatic external data loading are not implemented. Rendering requires a compatible Pygame host; test host-specific behavior independently.
